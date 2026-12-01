@@ -34,3 +34,24 @@ server/mhgurecomp-hubserver.exe
 /build-android/
 /obj-android/
 tools/texpack/realesrgan/
+
+/third_party/opus/
+
+# Private, generated MHXX Korean companion data
+/android/res/raw/dex_quests.json
+
+# Private builder tables generated from the player's game files
+/android/res/raw/dex_equipment.json
+
+# Local player assets, build evidence and host noise
+/android-player-files/
+/local-build/
+.DS_Store
+/android-build.log
+/android-ffmpeg.log
+
+# Private field facts joined to local Korean patch names
+/android/res/raw/dex_field.json
+/android/res/raw/dex_maps.json
+
+# Generated private display-name overlays

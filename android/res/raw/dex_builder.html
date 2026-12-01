@@ -1,0 +1,213 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:"><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#10171d;color:#edf2ef;font:15px sans-serif}button,select{font:inherit;color:inherit;background:#24333d;border:1px solid #40505a;border-radius:8px;padding:10px;min-height:42px}button{cursor:pointer}button:disabled{opacity:.5}.gold{color:#f0c668}.muted{color:#a9b5ba;font-size:12px}.bad{color:#ff9690}.good{color:#a3d5a4}.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.fixed{position:sticky;top:0;background:#10171d;padding:8px;z-index:2;border-bottom:1px solid #34444b}.card{background:#1d2830;border-radius:10px;padding:12px;margin:9px 8px}h2{font-size:20px;margin:5px 0 10px}h3{font-size:16px;margin:6px 0 10px}.chip{padding:8px;font-size:13px;flex:initial}.selected{border:2px solid #f0c668;background:#3b3426}.line{padding:9px 0;border-bottom:1px solid #34434b}.small{font-size:12px}label{display:block;margin:8px 0}select{width:100%}.tag{color:#f0c668;font-weight:bold}.urgent{color:#ff9690}.targets{display:flex;gap:7px;flex-wrap:wrap}.targets button{font-size:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.full{width:100%}.material{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}.points{display:flex;justify-content:space-between;gap:8px}.source{padding:9px;border-left:3px solid #f0c668;margin:7px 0}.source button{text-align:left;width:100%}details{margin-top:8px}summary{padding:8px;cursor:pointer}.summary{font-weight:bold}.note{white-space:pre-line}footer{padding:12px}.scrollx{overflow-x:auto}
+.map{position:relative;margin:8px 0;background:#0b0f12;border-radius:8px;overflow:hidden}.map img{width:100%;display:block;image-rendering:pixelated}.mk{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:3px solid;box-shadow:0 0 0 2px #000a;pointer-events:none}.mk.thin{border-width:2px;border-style:dashed}.mt{position:absolute;transform:translate(-50%,0);font-size:11px;font-weight:bold;padding:0 4px;border-radius:6px;white-space:nowrap;color:#10171d;pointer-events:none}.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:4px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin-right:4px;vertical-align:-1px}
+.sel{width:100%;text-align:left}.overlay{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end}.sheet{background:#1d2830;width:100%;max-height:80vh;overflow:auto;padding:8px;border-radius:12px 12px 0 0}.sheet .row{position:sticky;top:0;background:#1d2830;padding-bottom:6px}.opt{display:block;width:100%;text-align:left;margin:3px 0}.opt.on{border-color:#f0c668;color:#f0c668}
+</style></head><body>
+<div class="fixed"><div class="row"><button onclick="view='build';render()">내 빌드</button><button onclick="view='materials';render()">필요 소재</button><button onclick="view='field';render()">사냥·채집</button><button onclick="view='saved';render()">저장 세트</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="muted" style="padding-top:8px">최근 저장 데이터를 불러오는 중…</div></div>
+<main id="app"></main>
+<script>const EQUIPMENT=/*EQUIPMENT*/null;const QUEST_DATA=/*QUESTS*/null;const FIELD_DATA=/*FIELD*/null;const MAP_DATA=/*MAPS*/null;/*CORE*//*FIELD_CORE*/
+const ix=makeIndex(EQUIPMENT),quests=Object.fromEntries(QUEST_DATA.quests.map(q=>[q.id,q]));
+const CLASSES=[[0,'대검'],[7,'태도'],[1,'한손검'],[11,'쌍검'],[2,'해머'],[12,'수렵피리'],[3,'랜스'],[9,'건랜스'],[8,'슬래시액스'],[14,'차지액스'],[13,'조충곤'],[6,'라이트보우건'],[4,'헤비보우건'],[10,'활']];
+const STYLES=['길드','스트라이커','에어리얼','부시도','연금','브레이브'];const PARTS=['무기','머리','몸통','팔','허리','다리','호석'];
+let lastRoute='';
+let draft=null;try{draft=JSON.parse(localStorage.getItem('mhxx-draft')||'null');}catch(e){}
+let inv=null,build={cls:7,style:5,weapon:null,charm:null,armor:[null,null,null,null,null],decos:Array.from({length:7},()=>[])},targets=[],choices={},view='build',rarity=3,ownedOnly=true,inventoryLoaded=false,skillAll=false,picker=null,sourceItem=null,searchResults=[],busy=false,message='';
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function nameOf(id){return ix.items[id]?.name||'아이템 #'+id;}
+function skillName(t,at){return ix.skills[t]?.tiers.find(x=>x.at===at)?.name||ix.skills[t]?.name||'#'+t;}
+function button(s,js,cls=''){return `<button class="${cls}" onclick="${js}">${esc(s)}</button>`;}
+function refreshInventory(){if(window.MHXXBuilder)MHXXBuilder.refresh();else message='앱에서 최근 세이브를 불러와 주세요.';}
+window.setInventory=function(data){
+ if(data.error){document.getElementById('saveStatus').textContent=data.error;return;}
+ inv=data;document.getElementById('saveStatus').textContent=`${data.name} · ${new Date(data.saved).toLocaleString('ko-KR')} 저장 기준 · 플레이 중 획득분은 다음 저장 후 반영`;
+ if(!inventoryLoaded){if(draft&&draft.character===data.name&&draft.build?.armor?.length===5){build=draft.build;targets=draft.targets||[];choices=draft.choices||{};rarity=draft.rarity||3;ownedOnly=draft.ownedOnly!==false;}else loadEquipped();inventoryLoaded=true;}render();
+};
+function loadEquipped(){
+ if(!inv)return;const byBox=Object.fromEntries(inv.gear.map(g=>[g.box,g]));const e=inv.equipped.map(i=>byBox[i]);
+ build.cls=inv.cls===15?7:inv.cls;build.style=inv.style;build.weapon=e[0]?{cls:e[0].type-7,id:e[0].id,level:e[0].level}:null;
+ build.armor=e.slice(1,6).map(g=>g?.id??null);build.charm=e[6]||null;build.decos=e.map(g=>g?.decos?[...g.decos]:[]);rarity=Math.max(3,...build.armor.map((id,p)=>ix.armor[(p+1)+':'+id]?.rarity||1));rarity=progressRarity(inv,QUEST_DATA);choices={};searchResults=[];
+}
+function normal(s){return s.replace(/[\s【】・+]/g,'');}
+function recommended(){
+ const common=['약점특효','초회심','간파+1','업물'];const map={0:['집중','발도술【기】','초회심'],7:common,1:['업물','연격의심득','약점특효','속성공격강화'],11:['업물','연격의심득','약점특효','속성공격강화'],2:['약점특효','초회심','간파+1'],12:['피리명인','약점특효','간파+1'],3:['가드성능+1','약점특효','업물'],9:['업물','포술사','가드성능+1'],8:common,14:['포술사','업물','장전수UP'],13:['업물','연격의심득','약점특효'],6:['관통탄・관통활UP','탄도강화','약점특효'],4:['관통탄・관통활UP','탄도강화','연격의심득'],10:['집중','통상탄・연사활UP','특정사격강화']};
+ let words=[...(rarity===3?['공격력UP【소】']:[]),...(map[build.cls]||common)];if(build.style===3)words=words.filter(s=>s!=='가드성능+1');
+ const list=[];for(const word of words){const s=EQUIPMENT.skills.find(s=>s.tiers.some(t=>t.at>0&&normal(t.name)===normal(word)));if(s&&!list.includes(s))list.push(s);}return list;
+}
+function toggleTarget(tree){const i=targets.findIndex(x=>x.tree===tree);if(i>=0)targets.splice(i,1);else{const tier=ix.skills[tree].tiers.find(t=>t.at>0);if(tier)targets.push({tree,at:tier.at});}searchResults=[];render();}
+function cycleTarget(tree){const t=targets.find(x=>x.tree===tree),tiers=ix.skills[tree].tiers.filter(x=>x.at>0).filter((x,i,a)=>i===0||x.id!==a[i-1].id);const i=tiers.findIndex(x=>x.at===t.at);t.at=tiers[(i+1)%tiers.length].at;render();}
+function targetHTML(){const r=calculate(build,ix);let h='<h3>목표 스킬 · 누르면 선택 / 해제</h3><div class="targets">';
+ const list=skillAll?EQUIPMENT.skills.filter(s=>s.id>0&&s.id<203&&s.tiers.some(t=>t.at>0)):recommended();
+ for(const s of list){const tier=s.tiers.find(t=>t.at>0);h+=button(tier?.name||s.name,`toggleTarget(${s.id})`,targets.some(x=>x.tree===s.id)?'selected':'');}h+='</div>'+button(skillAll?'추천 스킬만':'전체 스킬 펼치기',`skillAll=!skillAll;render()`,'small');
+ if(targets.length){h+='<div class="line">';for(const t of targets){const pts=r.totals[t.tree]||0;h+=`<div class="points"><span class="${pts>=t.at?'good':'bad'}">${esc(skillName(t.tree,t.at))} · ${pts}/${t.at}pt</span>${button('단계 변경',`cycleTarget(${t.tree})`,'small')}</div>`;}h+='</div>';}
+ return h+'<p class="muted">추천은 무기·스타일에 따른 출발점이에요. 보우건은 주력 탄, 근접은 예리도와 운용에 맞춰 조절하세요.</p>';
+}
+function currentName(p){if(p===0)return build.weapon?ix.weapons[build.weapon.cls+':'+build.weapon.id]?.name+' Lv'+build.weapon.level:'선택 안 함';if(p===6)return build.charm?`호석 #${build.charm.box+1} · `+build.charm.skills.map(([t,v])=>`${ix.skills[t]?.name} ${v}`).join(' / '):'호석 없음';return ix.armor[p+':'+build.armor[p-1]]?.name||'선택 안 함';}
+function changeClass(cls){build.cls=+cls;build.weapon=null;build.decos[0]=[];const gun=[4,6,10].includes(build.cls);build.armor=build.armor.map((id,p)=>{const a=ix.armor[(p+1)+':'+id];if(a&&(gun?a.gunner:a.blade))return id;build.decos[p+1]=[];return null;});targets=[];searchResults=[];render();}
+function equip(p,id){if(p===0){const [cls,wid,lv]=id.split(':').map(Number);build.weapon={cls,id:wid,level:lv};}else if(p===6)build.charm=inv.gear.find(g=>g.box===+id)||null;else build.armor[p-1]=+id;build.decos[p]=[];picker=null;searchResults=[];render();}
+function choosePiece(p){picker={part:p};view='picker';render();}
+function chooseDeco(p){picker={part:p,deco:true};view='picker';render();}
+function pickerHTML(){const p=picker.part,caps=pieceSlots(build,ix);let h=`<div class="card"><h2>${PARTS[p]} ${picker.deco?'장식주':'선택'}</h2>${button('빌드로 돌아가기',"view='build';picker=null;render()")}`;
+ if(picker.deco){const used=build.decos[p].reduce((n,id)=>n+ix.decos[id].slots,0),free=caps[p]-used;h+=`<p>남은 슬롯 ${free} · 몸통 배가와 호석강화는 계산에 반영돼요.</p>`;
+ const list=EQUIPMENT.decos.filter(d=>d.slots>0&&d.slots<=free&&(d.rarity<=rarity||(inv?.decoAvailable?.[d.id]||0)>0)&&EQUIPMENT.recipes['d:'+d.id]&&(!targets.length||d.skills.some(([t,v])=>v>0&&targets.some(x=>x.tree===t))));
+ for(const d of list)h+=button(`${d.name} (${d.slots}슬롯) · `+d.skills.map(([t,v])=>(ix.skills[t]?.name||t)+(v>0?'+':'')+v).join(' / '),`build.decos[${p}].push(${d.id});view='build';picker=null;render()`,'full');
+ if(!list.length)h+='<p>들어갈 수 있는 목표 스킬 장식주가 없어요. 목표 스킬이나 빈 슬롯을 확인하세요.</p>';
+ }else if(p===6){h+=button('호석 없음',"build.charm=null;build.decos[6]=[];view='build';render()",'full');for(const g of inv?.gear||[])if(g.type===6)h+=button(`#${g.box+1} `+g.skills.map(([t,v])=>(ix.skills[t]?.name||t)+' '+v).join(' / ')+` · 슬롯 ${g.slots}`,`equip(6,'${g.box}')`,'full');
+ }else if(p===0){const owned=(inv?.gear||[]).filter(g=>g.type===build.cls+7);if(ownedOnly){for(const g of owned)h+=button((ix.weapons[build.cls+':'+g.id]?.name||'#'+g.id)+` Lv${g.level} · 보유`, `equip(0,'${build.cls}:${g.id}:${g.level}')`,'full');}else{
+ for(const w of EQUIPMENT.weapons.filter(w=>w.cls===build.cls&&w.id>0&&w.rarity<=rarity))h+=button(w.name+` · R${w.rarity}`,`equip(0,'${w.cls}:${w.id}:1')`,'full');}
+ }else{const owned=new Set((inv?.gear||[]).filter(g=>g.type===p).map(g=>g.id)),gunner=[4,6,10].includes(build.cls);let list=EQUIPMENT.armor.filter(a=>a.part===p&&a.rarity<=rarity&&(gunner?a.gunner:a.blade)&&(inv?.gender===0?a.male:a.female)&&(!ownedOnly||owned.has(a.id))&&(owned.has(a.id)||EQUIPMENT.recipes['a:'+p+':'+a.id]));
+ list.sort((a,b)=>{const score=x=>x.skills.reduce((n,[t,v])=>n+(targets.some(g=>g.tree===t)?v:0),0);return score(b)-score(a)||a.rarity-b.rarity;});
+ h+='<p class="muted">목표 스킬 우선 · '+esc(EQUIPMENT.nameSource||'내장 이름표')+'</p>';
+ for(const a of list)h+=button(`${a.name} · R${a.rarity} · ${a.slots}슬롯${owned.has(a.id)?' · 보유':''}\n`+a.skills.map(([t,v])=>(ix.skills[t]?.name||t)+(v>0?'+':'')+v).join(' / '),`equip(${p},'${a.id}')`,'full');
+ if(!list.length)h+='<p>이 조건의 장비가 없어요. 보유 장비 제한이나 등급을 바꿔 보세요.</p>';
+ }
+ return h+'</div>';
+}
+function buildHTML(){const r=calculate(build,ix);let h='<div class="card"><h2>내 스킬 빌더</h2><div class="row"><select onchange="changeClass(this.value)">'+CLASSES.map(([id,name])=>`<option value="${id}"${id===build.cls?' selected':''}>${name}</option>`).join('')+'</select><select onchange="build.style=+this.value;render()">'+STYLES.map((s,i)=>`<option value="${i}"${i===build.style?' selected':''}>${s}</option>`).join('')+'</select></div><div class="row" style="margin-top:8px">'+button(ownedOnly?'보유 장비만':'미보유도 계획',"ownedOnly=!ownedOnly;render()")+button(rarity===3?'하위 후보':rarity===7?'상위까지':'G급까지',"rarity=rarity===3?7:rarity===7?10:3;render()")+button('현재 장비 불러오기',"loadEquipped();targets=[];render()")+'</div><details><summary class="muted">게임 장비를 바꾸지 않는 계획 도구예요.</summary><p class="muted">보유 제한은 방어구에 적용되며 장식주 제작을 포함할 수 있어요. 제작 해금은 게임에서 확인하세요.</p></details></div>';
+ h+=planningIntroHTML();
+ h+='<div class="card">'+targetHTML()+'<div class="row">'+button(busy?'후보 찾는 중…':'스킬 조합 후보 찾기',"runSearch()")+button('빈 슬롯 장식주 추천',"build=fillDecos(build,ix,targets,{rarity,inventory:inv});render()")+'</div><p class="muted">후보 탐색 결과에는 미충족 스킬도 표시돼요. 목표 포인트와 슬롯 초과 표시를 확인하세요.</p></div>';
+ if(searchResults.length)h+=candidateCardsHTML();
+ h+='<div class="card"><h3>장비와 장식주</h3>';
+ for(let p=0;p<7;p++){h+=`<div class="line"><div class="row"><div><b class="gold">${PARTS[p]}</b><div>${esc(currentName(p))}${labelOrigin(p)}</div></div>${button('변경',`choosePiece(${p})`)}</div>`;
+ if(p===0&&build.weapon){const w=ix.weapons[build.weapon.cls+':'+build.weapon.id];h+=`<div class="row">${button('Lv −',"build.weapon.level=Math.max(1,build.weapon.level-1);build.decos[0]=[];render()")}${button('Lv +',`build.weapon.level=Math.min(${w?.max||1},build.weapon.level+1);build.decos[0]=[];render()`)}</div>`;}
+ const used=build.decos[p].reduce((n,id)=>n+(ix.decos[id]?.slots||0),0);h+=`<span class="muted">슬롯 ${used}/${r.slots[p]} </span>`+button('장식주 +',`chooseDeco(${p})`,'small');
+ build.decos[p].forEach((id,j)=>h+=button((ix.decos[id]?.name||id)+' ×',`build.decos[${p}].splice(${j},1);render()`,'small'));h+='</div>';}
+ h+='</div><div class="card"><h3>발동 스킬</h3>';
+ for(const e of r.errors)h+=`<p class="bad">${esc(e)}</p>`;
+ for(const s of r.active)h+=`<div class="points ${s.at<0?'bad':'good'}"><b>${esc(s.name)}</b><span>${s.points}pt</span></div>`;
+ if(!r.active.length)h+='<p>발동 포인트에 도달한 스킬이 없어요.</p>';
+ if(r.torso||r.secret||r.boost)h+=`<p class="muted">몸통 배가 ${r.torso}부위 · 스킬 가산 ${r.secret?'+2':'없음'} · 호석 계통 배가 ${r.boost?'적용':'없음'}</p>`;
+ h+='<details><summary>전체 스킬 포인트</summary>'+Object.entries(r.totals).filter(([t,v])=>v!==0).map(([t,v])=>`<div class="points"><span>${esc(ix.skills[t]?.name||t)}</span><span>${v}</span></div>`).join('')+'</details><div class="row">'+button('내 빌드 저장',"saveBuild()")+button('필요 소재 확인',"view='materials';sourceItem=null;render()")+'</div></div>';return h;
+}
+async function runSearch(){if(busy)return;if(!targets.length){message='목표 스킬을 먼저 선택하세요.';render();return;}busy=true;render();try{searchResults=await searchBuilds(build,ix,targets,{ownedOnly,rarity,inventory:inv});message=searchResults.length?'':'조건에 맞는 장비 후보가 없어요. 등급·보유 제한을 조절하세요.';}catch(e){message='후보 검색 중 오류: '+e.message;}busy=false;render();if(searchResults.length)document.getElementById('candidate-results')?.scrollIntoView?.({block:'start'});}
+let fieldMonster=null,fieldLocation=0,fieldRankFilter='all',fieldKind='all',fieldQuest=0,sourceExpanded=false;
+const fx=fieldIndex(FIELD_DATA);
+function fieldOptions(rows,value,label,selected,empty){return `<option value="0">${empty}</option>`+rows.map(x=>`<option value="${value(x)}"${+value(x)===+selected?' selected':''}>${esc(label(x))}</option>`).join('');}
+function fieldRankSelect(){return '<select onchange="fieldRankFilter=this.value;sourceExpanded=false;render()">'+[['all','모든 등급'],['LR','하위'],['HR','상위'],['G','G급']].map(([v,s])=>`<option value="${v}"${v===fieldRankFilter?' selected':''}>${s}</option>`).join('')+'</select>';}
+function viewMonster(id,location=0){fieldKind='all';fieldMonster=+id;fieldLocation=+location;view='field';render();}
+function viewFieldQuest(id){fieldKind='all';const q=quests[id];fieldRankFilter=questFieldRank(q);fieldQuest=id;const mids=FIELD_DATA.questMonsters[id]||[];fieldMonster=mids[0]||null;fieldLocation=(FIELD_DATA.locations.find(l=>l.name===q?.stage)||FIELD_DATA.locations.find(l=>l.name.split('・')[0]===q?.stage.split('・')[0]))?.id||0;view='field';render();}
+window.setFieldContext=function(id,open){if(open){viewFieldQuest(id);}else fieldQuest=id;};
+const MAP_COLORS={start:'#f0c668',rest:'#6fc3ff',move:'#b8e986',special:'#ff9f43',gather:'#7dffb0',goal:'#ff6fb5'};
+const MAP_NAMES={start:'시작',rest:'휴식',move:'이동 가능',special:'특정 퀘스트 시작',gather:'채집',goal:'추적 소재'};
+// marks: [{area:'3'|'camp', kind, tag}]; one ring per area (the first kind given wins the colour), tags joined
+function mapHTML(location,marks){const m=MAP_DATA?.maps?.[fieldBaseLocation(location)];if(!m||!marks.length)return '';const by={},off=[];
+ for(const k of marks){const box=k.area==='camp'?m.camp[0]:m.areas[k.area];if(!box){if(!off.includes(k.area))off.push(k.area);continue;}(by[k.area]||={box,kinds:[],tags:[]});by[k.area].kinds.push(k.kind);if(k.tag&&!by[k.area].tags.includes(k.tag))by[k.area].tags.push(k.tag);}
+ let h=`<div class="map"><img src="data:image/png;base64,${m.png}" alt="">`;const used=new Set();
+ for(const a of Object.values(by)){const [x,y,w,bh]=a.box,cx=(x+w/2)/m.w*100,cy=(y+bh/2)/m.h*100,d=(Math.max(w,bh)+12)/m.w*100,kind=a.kinds[0],c=MAP_COLORS[kind];a.kinds.forEach(k=>used.add(k));
+  h+=`<span class="mk${a.kinds.every(k=>k==='move')?' thin':''}" style="left:${cx}%;top:${cy}%;width:${d}%;border-color:${c}"></span>`;
+  if(a.tags.length)h+=`<span class="mt" style="left:${Math.min(Math.max(cx,9),91)}%;top:${Math.min(cy+d/2*m.w/m.h,94)}%;background:${c}">${esc(a.tags.join('·'))}</span>`;}
+ h+='</div><div class="legend">'+[...used].map(k=>`<span><i style="border-color:${MAP_COLORS[k]}"></i>${MAP_NAMES[k]}</span>`).join('')+'</div>';
+ if(off.length)h+=`<p class="muted">지도에 번호가 없는 곳: ${esc(off.map(a=>a==='camp'?'베이스캠프':'구역 '+a).join(', '))}</p>`;return h;}
+function areaKey(area){if(area==='Base Camp')return 'camp';const n=String(area).match(/\d+/);return n?n[0]:area;}
+function habitatMapHTML(h){const marks=[],add=(list,kind,tag)=>{for(const a of list||[])marks.push({area:String(a),kind,tag});};
+ add(h.start,'start','시작');add(h.rest,'rest','휴식');add(h.specificStart,'special','특정 시작');add(h.move,'move','');return mapHTML(h.location,marks);}
+function gatherMapHTML(location,rows,tag){const marks=[];for(const r of rows){const goal=farmGoals.includes(r.id);marks.push({area:areaKey(r.area),kind:goal?'goal':'gather',tag:tag(r)});}
+ marks.sort((a,b)=>(b.kind==='goal')-(a.kind==='goal'));return mapHTML(location,marks);}
+function habitatHTML(h){const loc=fx.locations[h.location],nums=x=>x?.length?x.join(', '):'자료 없음';return `<div class="source"><b>${esc(loc?.name?.split('・')[0]||'#'+h.location)}</b><div class="grid"><div>시작 구역<br><b class="gold">${esc(nums(h.start))}</b></div><div>휴식 구역<br><b class="good">${esc(nums(h.rest))}</b></div></div><p>이동 가능 구역: ${esc(nums(h.move))}</p>${habitatMapHTML(h)}${h.specificStart?.length?'<p>특정 퀘스트 시작: '+h.specificStart.join(', ')+'</p>':''}<span class="muted">${h.source?.game==='MHXX'?'일본 MHXX':'MHGU 참고'} · 게임에 정해진 이동 순서는 없어요. 시작 구역에서 이동 가능 구역 사이를 옮겨 다니고, 지치면 휴식 구역으로 가요.</span>${button('이 지역 채집 보기',`fieldLocation=${h.location};fieldMonster=null;render()`,'full')}</div>`;}
+function fieldHTML(){let h='<div class="card"><h2>몬스터 · 채집 현장 정보</h2><p class="muted">일본 MHXX 자료 우선 · 채집과 일부 미대조 항목은 MHGU 참고 자료를 구분해 표시해요.</p>';
+ if(fieldQuest&&quests[fieldQuest]){const q=quests[fieldQuest];h+=`<p class="gold">연결 퀘스트: ${esc(q.title)} · ${esc(q.stage)}</p>`+button('이 퀘스트 몬스터·지역 선택',`viewFieldQuest(${fieldQuest})`,'full');}
+ h+='<div class="row"><select onchange="fieldKind=this.value;fieldMonster=null;render()">'+[['all','모든 몬스터'],['large','대형 몬스터'],['small','소형 몬스터']].map(([v,s])=>`<option value="${v}"${fieldKind===v?' selected':''}>${s}</option>`).join('')+'</select>'+fieldRankSelect()+'</div>';
+ const monsters=FIELD_DATA.monsters.filter(m=>(fieldKind==='all'||(fieldKind==='small')===m.small)&&(!fieldLocation||m.habitats.some(h=>fieldBaseLocation(h.location)===fieldBaseLocation(fieldLocation))||m.quests.some(id=>quests[id]?.stage.split('・')[0]===fx.locations[fieldLocation]?.name.split('・')[0])));
+ h+='<select style="margin-top:8px" onchange="fieldMonster=+this.value||null;render()">'+fieldOptions(monsters,m=>m.id,m=>m.name,fieldMonster,'몬스터 선택')+'</select>';
+ h+='<select style="margin-top:8px" onchange="fieldLocation=+this.value;fieldMonster=null;render()">'+fieldOptions(FIELD_DATA.locations,l=>l.id,l=>l.name,fieldLocation,'모든 지역')+'</select></div>';
+ if(fieldMonster){const m=fx.monsters[fieldMonster];if(!m)return h;h+=`<div class="card"><h2>${esc(m.name)} <span class="muted">${m.small?'소형':'대형'}</span></h2>`;const habitats=m.habitats.filter(x=>!fieldLocation||fieldBaseLocation(x.location)===fieldBaseLocation(fieldLocation));for(const habitat of habitats)h+=habitatHTML(habitat);
+ if(!habitats.length)h+='<p>구역 단위 출현 자료가 없어요. 아래 출현 퀘스트와 지역을 확인하세요.</p>';
+ h+=farmingAdviceHTML([m.id],fieldRankFilter);h+=combatAdviceHTML(m);
+ const qlist=m.quests.map(id=>quests[id]).filter(q=>q&&(!fieldLocation||q.stage.split('・')[0]===fx.locations[fieldLocation]?.name.split('・')[0]));h+='<details open><summary>출현 퀘스트 · '+qlist.length+'개</summary>';for(const q of qlist)h+=button(`${q.category} ★${q.stars} · ${q.title} · ${q.stage}`,`openQuest(${q.id})`,'full');h+='</details></div>';
+ const drops=[];for(const [id,rows] of Object.entries(FIELD_DATA.drops))for(const row of rows)if(row.monster===m.id&&fieldRankAllowed(row.rank,fieldRankFilter))drops.push({id:+id,...row});
+ h+='<div class="card"><h3>갈무리 · 포획 · 부위 파괴 · 유실물</h3>';if(!drops.length)h+='<p>이 등급의 연결 자료가 없어요.</p>';for(const r of drops)h+=`<div class="line"><b>${esc(nameOf(r.id))}</b><p>${esc(fieldRank(r.rank))} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · 보상표 ${r.chance}%</p>${button('전체 입수처',`sourceItem=${r.id};view='materials';sourceExpanded=false;render()`,'small')}</div>`;h+='</div>';
+ }else if(fieldLocation){const gather=[];for(const [id,rows] of Object.entries(FIELD_DATA.gathering))for(const row of rows)if(row.location===fieldLocation&&fieldRankAllowed(row.rank,fieldRankFilter))gather.push({id:+id,...row});
+ const grouped=Object.groupBy?Object.groupBy(gather,r=>r.area):gather.reduce((o,r)=>((o[r.area]||=[]).push(r),o),{});h+='<div class="card"><h3>'+esc(fx.locations[fieldLocation]?.name)+' 구역별 채집</h3><p class="muted">확률은 해당 포인트의 추첨 비율이에요. 포인트 출현 여부와는 달라요.</p>'+gatherMapHTML(fieldLocation,gather,r=>{const n=gather.filter(x=>x.area===r.area);return farmGoals.includes(r.id)?'★목표':new Set(n.map(x=>x.id)).size+'종';});for(const [area,rows] of Object.entries(grouped).sort((a,b)=>a[0].localeCompare(b[0],'ko',{numeric:true}))){h+=`<details><summary>${esc(area)} · ${rows.length}개 항목</summary>`;for(const r of rows)h+=`<div class="line"><b>${esc(nameOf(r.id))}</b><div>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}% · ${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} #${r.group}</div>${button('소재 입수처',`sourceItem=${r.id};view='materials';sourceExpanded=false;render()`,'small')}</div>`;h+='</details>';}if(!gather.length)h+='<p>이 지역·등급의 채집 자료가 없어요.</p>';h+='</div>';
+ }else h+='<div class="card">몬스터를 고르면 출현·이동·휴식 구역과 보상을, 지역을 고르면 구역별 채집 소재를 볼 수 있어요.</div>';
+ return h+'<footer class="muted">'+(FIELD_DATA.source?.name?esc(FIELD_DATA.source.name)+'<br>':'')+'각 항목의 출처를 함께 표시해요. 이동 구역 목록은 현재 몬스터 위치나 실시간 이동 추적이 아니에요.</footer>';
+}
+function fieldSourceHTML(id){let h='<h3>채집 · 몬스터 소재 입수처</h3>'+fieldRankSelect();const gathers=fieldGatherRows(FIELD_DATA,id,fieldRankFilter),drops=fieldDropRows(FIELD_DATA,id,fieldRankFilter),limit=sourceExpanded?Infinity:12;
+ h+='<p class="muted">일본 MHXX 소재 보상표 우선 · 채집과 일부 항목은 MHGU 참고 자료예요. 확률은 각 추첨표 기준이에요.</p>';
+ const byLoc={};for(const r of gathers)(byLoc[fieldBaseLocation(r.location)]||=[]).push(r);const locs=Object.entries(byLoc);
+ for(const [loc,rows] of locs.slice(0,sourceExpanded?Infinity:3)){const best={};for(const r of rows){const k=areaKey(r.area);best[k]=Math.max(best[k]||0,r.chance);}h+=`<div class="source"><b>${esc(fx.locations[loc]?.name?.split('・')[0])} 채집 지도</b>${gatherMapHTML(+loc,rows.map(r=>({...r,id:-1})),r=>best[areaKey(r.area)]+'%')}</div>`;}
+ if(!sourceExpanded&&locs.length>3)h+=`<p class="muted">채집 지역 ${locs.length}곳 중 3곳 지도만 보여요. 아래 전체 펼치기로 모두 볼 수 있어요.</p>`;
+ for(const r of gathers.slice(0,limit))h+=`<div class="source"><b>${esc(fx.locations[r.location]?.name)} · ${esc(r.area)}</b><p>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}%</p><div class="muted">${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} · 포인트 그룹 #${r.group}</div>${button('해당 지역 전체 채집',`fieldLocation=${r.location};fieldMonster=null;view='field';render()`)}</div>`;
+ for(const r of drops.slice(0,limit)){const m=fx.monsters[r.monster];h+=`<div class="source"><b>${esc(m?.name||r.monster)}</b><p>${esc(fieldRank(r.rank))} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · ${r.chance}% · ${r.source?.game==='MHXX'?'일본 MHXX':'MHGU 참고'}</p>${button('출현·이동·휴식 구역',`viewMonster(${r.monster})`)}</div>`;}
+ if(!gathers.length&&!drops.length)h+='<p>이 등급의 채집·몬스터 보상 자료가 없어요.</p>';
+ if(!sourceExpanded&&(gathers.length>12||drops.length>12))h+=button(`전체 입수처 펼치기 (채집 ${gathers.length} · 몬스터 ${drops.length})`,"sourceExpanded=true;render()",'full');
+ return h+'<h3>퀘스트 보상 · 실제 MHXX 데이터</h3>';
+}
+
+function suggestedTargets(mode){
+ const words=mode==='survival'?['귀마개','체력+20']:(rarity===3?['공격력UP【소】']:[]);
+ const picks=[];
+ for(const word of words){const s=EQUIPMENT.skills.find(s=>s.tiers.some(t=>normal(t.name)===normal(word)));if(s)picks.push(s);}
+ if(mode!=='survival')for(const s of recommended())if(!picks.includes(s))picks.push(s);
+ targets=picks.slice(0,mode==='starter'?1:2).map(s=>({tree:s.id,at:s.tiers.find(t=>t.at>0).at}));
+ searchResults=[];ownedOnly=false;message='목표 스킬을 넣었어요. 보유 호석은 유지하며 새 장비 제작 후보도 찾아요.';render();
+}
+function planningIntroHTML(){const stage=progressRarity(inv,QUEST_DATA),r=calculate(build,ix),baseline=inv?calculate(equippedBuild(inv),ix):null;
+ let h='<div class="card"><h3>추천 시작점</h3>';
+ h+=`<p class="muted">${inv?`저장 진행: 마을 ★${inv.villageStars} · 집회소 단계 ${inv.hubStars}`:'저장 진행 불러오기 전'} · 추천 범위 ${stage===3?'하위':stage===7?'상위':'G급'}</p>`;
+ if(rarity>stage)h+='<p class="bad">현재 저장 진행의 권장 범위를 넘는 장비도 계획 중이에요.</p>';
+ h+=button('저장 진행에 맞추기',"rarity=progressRarity(inv,QUEST_DATA);searchResults=[];render()",'small');
+ h+='<div class="row" style="margin-top:8px">'+button('가벼운 목표 1개',"suggestedTargets('starter')")+button('공격 목표 2개',"suggestedTargets('power')")+button('생존 목표 2개',"suggestedTargets('survival')")+'</div>';
+ if(baseline){const stats=buildSummary(build,equippedBuild(inv),ix,inv);h+=`<p>현재 장비 대비 변경 ${stats.changed.length}부위 · 새 방어구 ${stats.newArmor}개 · 부족 소재 ${stats.missingTypes}종</p>`;}
+ return h+'<details><summary class="muted">추천 범위와 계산 기준</summary><p class="muted">스킬과 제작 부담을 비교하는 도구예요. 무기 공격력·예리도까지 계산한 최종 화력 순위는 아니에요. 장비 해금·NPC 의뢰는 게임에서 확인하세요.</p></details></div>';
+}
+function candidateCardsHTML(){let h='<div class="card" id="candidate-results" style="scroll-margin-top:90px"><h3>후보 비교 · 목표 충족 → 변경 부위 → 제작 부담 순</h3>';
+ searchResults.forEach((x,i)=>{const summary=x.summary||buildSummary(x.build,equippedBuild(inv),ix,inv);const baseline=calculate(equippedBuild(inv),ix);
+ h+=`<div class="source"><h3>${i+1}. ${x.missing===0?'목표 스킬 포인트 충족':`목표까지 ${x.missing}pt 부족`}</h3><p>변경 ${summary.changed.length}부위 · 새 방어구 ${summary.newArmor}개 · 부족 소재 ${summary.missingTypes}종 / ${summary.missingUnits}개</p>`;
+ for(const t of targets)h+=`<div class="points"><span>${esc(skillName(t.tree,t.at))}</span><b class="${(x.result.totals[t.tree]||0)>=t.at?'good':'bad'}">${baseline.totals[t.tree]||0} → ${x.result.totals[t.tree]||0} / ${t.at}pt</b></div>`;
+ h+='<details><summary>바뀌는 장비 보기</summary>';for(const p of summary.changed){const now=ix.armor[p+':'+equippedBuild(inv).armor[p-1]],next=ix.armor[p+':'+x.build.armor[p-1]];h+=`<p>${PARTS[p]}: ${esc(now?.name||'없음')} → <b>${esc(next?.name||'없음')}</b></p>`;}h+='</details>';
+ const negatives=x.result.active.filter(s=>s.at<0);if(negatives.length)h+='<p class="bad">마이너스 스킬: '+negatives.map(s=>esc(s.name)).join(', ')+'</p>';
+ if(x.result.errors.length)h+='<p class="bad">'+x.result.errors.map(esc).join(' / ')+'</p>';
+ h+='<div class="row">'+button('이 후보로 편집',`applyCandidate(${i},false)`)+button('부족 소재부터 보기',`applyCandidate(${i},true)`)+'</div></div>';
+ });return h+'</div>';
+}
+function applyCandidate(i,materials){build=JSON.parse(JSON.stringify(searchResults[i].build));searchResults=[];choices={};sourceItem=null;view=materials?'materials':'build';message='계획에 적용했어요. 게임 장비와 세이브는 그대로예요.';render();}
+function labelOrigin(p){let row=p===0?(build.weapon&&ix.weapons[build.weapon.cls+':'+build.weapon.id]):p>=1&&p<=5?ix.armor[p+':'+build.armor[p-1]]:null;
+ return row?.originalName?`<details><summary class="muted">일판 원문 보기</summary><span>${esc(row.originalName)}</span></details>`:row&&/[ぁ-ヺ一-龯]/.test(row.name)?'<div class="muted">게임 이름표 원문</div>':'';
+}
+let farmGoals=[];try{farmGoals=JSON.parse(localStorage.getItem('mhxx-farm-goals')||'[]');}catch(e){}
+function storeFarmGoals(){farmGoals=[...new Set(farmGoals)].slice(0,30);localStorage.setItem('mhxx-farm-goals',JSON.stringify(farmGoals));if(window.MHXXBuilder?.setFarmGoals)MHXXBuilder.setFarmGoals(JSON.stringify(farmGoals));}
+function toggleFarmGoal(id){if(farmGoals.includes(id))farmGoals=farmGoals.filter(x=>x!==id);else farmGoals.push(id);storeFarmGoals();render();}
+function trackMissing(){farmGoals=materialPlan(build,ix,inv,choices).materials.filter(x=>x.missing>0).map(x=>x.id);storeFarmGoals();message='부족 소재를 사냥 목표로 추적해요. 퀘스트의 몬스터와 연결된 획득 조건을 표시해요.';render();}
+function farmingAdviceHTML(monsterIds,rank){let h='';for(const id of farmGoals){const rows=fieldDropRows(FIELD_DATA,id,rank).filter(x=>monsterIds.includes(x.monster));if(!rows.length)continue;
+ h+=`<div class="source"><b class="gold">추적 소재: ${esc(nameOf(id))}</b>`;
+ for(const r of rows.slice(0,6))h+=`<p>${esc(fx.monsters[r.monster]?.name)} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · ${r.chance}% ${r.source?.game==='MHXX'?'(일본 MHXX)':'(MHGU 참고)'}</p>`;
+ h+='<span class="muted">각 보상표 1회 추첨 비율이에요. 갈무리 횟수·포획 보상 수가 달라 전체 획득률로 비교할 수는 없어요.</span></div>';
+ }return h;}
+function combatAdviceHTML(m){let h='';if(m.hitzones?.length){const type=[4,6,10].includes(build.cls)?'shot':[2,12].includes(build.cls)?'impact':'cut',label={shot:'탄',impact:'타격',cut:'절단'}[type];const sorted=m.hitzones.slice().sort((a,b)=>b[type]-a[type]);h+='<div class="card"><h3>노릴 부위 · 일본 MHXX 육질</h3><p>'+label+' 기준: '+sorted.slice(0,3).map(p=>`${esc(p.part)} ${p[type]}`).join(' / ')+'</p><p class="muted">같은 몬스터의 해당 상태에서 수치가 높을수록 유리해요. 표에 상태가 붙은 부위는 그 상태일 때의 값이에요.</p><details><summary>부위·속성 수치 전체</summary>';
+ for(const p of m.hitzones)h+=`<div class="line"><b>${esc(p.part)}</b><div>절단 ${p.cut} · 타격 ${p.impact} · 탄 ${p.shot}</div><div>화 ${p.fire} · 수 ${p.water} · 뇌 ${p.thunder} · 빙 ${p.ice} · 용 ${p.dragon}</div></div>`;h+='</details></div>';}
+ if(m.tools?.length){h+='<div class="card"><h3>도구 효과 · 일본 MHXX</h3>';for(const t of m.tools)h+=`<div class="line"><b>${esc(t.name)}</b> ${esc(t.effect)}<div>통상 ${esc(t.normal)} · 분노 ${esc(t.enraged)} · 피로 ${esc(t.tired)}</div></div>`;h+='<p class="muted">○ 유효 · △ 조건부 · × 무효. 재사용 시 내성이나 상태 조건이 달라질 수 있어요.</p></div>';}
+ return h;
+}
+
+function recipeName(k){const v=k.split(':');if(v[0]==='a')return ix.armor[v[1]+':'+v[2]]?.name||k;if(v[0]==='d')return nameOf(+v[1]);return (ix.weapons[v[1]+':'+v[2]]?.name||k)+' Lv'+v[3];}
+function sourceHTML(id){const item=ix.items[id],entries=EQUIPMENT.sources[id]||[];let h=`<div class="card"><h2>${esc(item?.name||id)}</h2><p>${esc(item?.description||'')}</p>${button('소재 목록으로',"sourceItem=null;render()")}`;
+ h+=button(farmGoals.includes(+id)?'이 소재 추적 해제':'이 소재를 사냥 목표로 추적',`toggleFarmGoal(${id})`,'full');
+ h+=fieldSourceHTML(id);
+ const seen=new Set(),list=entries.filter(x=>quests[x[0]]).sort((a,b)=>b[3]-a[3]);
+ for(const [qid,slot,count,chance] of list){const k=qid+':'+slot;if(seen.has(k))continue;seen.add(k);if(seen.size>12)break;const q=quests[qid];h+=`<div class="source"><div class="${q.kind==='urgent'?'urgent':'tag'}">${q.kind==='key'?'◆ 키퀘':q.kind==='urgent'?'！긴급':''} ${esc(q.category)} ★${q.stars}</div><b>${esc(q.title)}</b><p>${esc(q.goal)} · ${esc(q.stage)}</p><div class="muted">${slot===4?'서브':'퀘스트'} 보상표 추첨 ${chance}% · ${count}개 (퀘스트 전체 획득률과는 달라요)</div>${button('하단 퀘스트 상세 보기',`openQuest(${qid})`,'full')}</div>`;}
+ if(!seen.size)h+='<p>연결된 퀘스트 보상표가 없어요. 채집·박리·부위 파괴·교역 전용 입수 경로를 추가 확인해야 해요.</p>';
+ return h+'</div>';
+}
+function materialsHTML(){if(sourceItem!=null)return sourceHTML(sourceItem);const p=materialPlan(build,ix,inv,choices);let h='<div class="card"><h2>필요 소재 · 생산 기준</h2><p class="muted">보유 장비는 다시 생산하지 않아요. 장식주는 다른 보유 장비에서 회수 가능한 수량을 포함해요. 방어구 강화 비용은 별도예요.</p>';
+ h+=button('부족 소재를 사냥 목표로 추적',"trackMissing()",'full');
+ for(const m of p.materials)h+=`<div class="line material"><div><b>${esc(nameOf(m.id))}</b><div>필요 ${m.need} · 보유 ${m.owned} · <span class="${m.missing?'bad':'good'}">부족 ${m.missing}</span></div></div>${button('입수처',`sourceItem=${m.id};sourceExpanded=false;render()`)}</div>`;
+ if(!p.materials.length)h+='<p>현재 선택에서는 추가 생산 소재가 없어요. 새 장비·장식주를 선택하면 여기에 모여요.</p>';
+ h+='</div>';
+ if(p.points.length){h+='<div class="card"><h3>추가 선택소재 조건</h3>';for(const g of p.points){const candidates=EQUIPMENT.provisions[g.group]||[];h+=`<p>소재 그룹 #${g.group} · ${g.points}pt 필요</p><p class="muted">위 고정 소재와 별도로 게임에서 선택해야 해요.</p>`;for(const [id,value] of candidates.slice(0,8))h+=button(`${nameOf(id)} (${value}pt)`, `sourceItem=${id};render()`,'small');}h+='</div>';}
+ if(p.steps.length){h+='<div class="card"><h3>제작 순서와 대체 제작식</h3>';for(const s of p.steps){h+=`<div class="line">${esc(recipeName(s.key))} ×${s.mult}`;if(s.alternatives>1)h+=button(`제작식 ${s.alternative+1}/${s.alternatives}`,`choices['${s.key}']=(${s.alternative}+1)%${s.alternatives};render()`,'small');h+='</div>';}h+='</div>';}
+ if(p.warnings.length)h+='<div class="card bad">'+p.warnings.map(esc).join('<br>')+'</div>';return h;
+}
+function openQuest(id){if(window.MHXXBuilder)MHXXBuilder.openQuest(id);}
+function saved(){try{return JSON.parse(localStorage.getItem('mhxx-my-builds')||'[]');}catch(e){return[];}}
+function saveBuild(){const a=saved(),name=(CLASSES.find(x=>x[0]===build.cls)?.[1]||'냥타')+' · '+STYLES[build.style]+' · '+new Date().toLocaleString('ko-KR');a.unshift({name,build,targets});localStorage.setItem('mhxx-my-builds',JSON.stringify(a.slice(0,30)));message='내 빌드를 저장했어요. 게임 세이브는 변경하지 않았어요.';render();}
+function savedHTML(){const a=saved();return '<div class="card"><h2>내 저장 세트</h2><p class="muted">도감 안에 최대 30개 보관해요. 실제 게임 장비는 자동 변경하지 않아요.</p>'+a.map((x,i)=>'<div class="line">'+esc(x.name)+'<div class="row">'+button('불러오기',`loadSaved(${i})`)+button('삭제',`deleteSaved(${i})`)+'</div></div>').join('')+(a.length?'':'<p>아직 저장한 빌드가 없어요.</p>')+'</div>';}
+function loadSaved(i){const x=saved()[i];if(x){build=JSON.parse(JSON.stringify(x.build));targets=x.targets;choices={};searchResults=[];view='build';render();}}
+function deleteSaved(i){const a=saved();a.splice(i,1);localStorage.setItem('mhxx-my-builds',JSON.stringify(a));render();}
+// The lower screen is an Android Presentation: WebView's native <select> popup opens a window of the wrong type
+// there and Android kills the app (Window type mismatch 2037/2). Every select is shown as a button and an in-page list.
+function replaceSelects(){if(typeof document.createElement!=='function')return;for(const sel of document.querySelectorAll('#app select')){if(sel.dataset.done)continue;sel.dataset.done='1';const b=document.createElement('button');b.type='button';b.className='sel';b.setAttribute('style',sel.getAttribute('style')||'');b.textContent=(sel.options[sel.selectedIndex]?.text||'선택')+' ▾';b.onclick=()=>openSelect(sel);sel.style.display='none';sel.after(b);}}
+function openSelect(sel){closeSelect();const o=document.createElement('div');o.id='selOverlay';o.className='overlay';let h='<div class="sheet"><div class="row"><b>선택</b><button type="button" onclick="closeSelect()">닫기</button></div>';[...sel.options].forEach((opt,i)=>{h+=`<button type="button" class="opt${i===sel.selectedIndex?' on':''}" data-i="${i}">${esc(opt.text)}</button>`;});o.innerHTML=h+'</div>';
+ o.onclick=e=>{const t=e.target.closest('[data-i]');if(t){sel.selectedIndex=+t.dataset.i;closeSelect();sel.dispatchEvent(new Event('change',{bubbles:true}));}else if(e.target===o)closeSelect();};document.body.appendChild(o);o.querySelector('.on')?.scrollIntoView({block:'center'});o.querySelector('.on,.opt')?.focus();}
+function closeSelect(){document.getElementById('selOverlay')?.remove();}
+function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=message?'<div class="card gold">'+esc(message)+'</div>':'';h+=view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
+render();
+</script></body></html>

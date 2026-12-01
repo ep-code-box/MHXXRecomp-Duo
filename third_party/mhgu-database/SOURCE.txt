@@ -1,0 +1,7 @@
+Gathering Hall Studios / MHGU Database
+https://github.com/gatheringhallstudios/MHGenDatabase
+DB source: develop/app/src/main/assets/databases/mhgu.db.zip
+MIT license. Numeric gathering/reward/habitat facts only; no images or prose copied.
+The MHGU data is a reference, not a claim of MHXX-identical behavior.
+Item IDs are checked against the local MHXX item rarity/carry/buy/sell fields.
+Monster names map by exact Japanese name; displayed names come from local Korean patch.

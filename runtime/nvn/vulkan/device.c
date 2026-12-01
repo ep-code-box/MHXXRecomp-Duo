@@ -74,6 +74,10 @@ static void disable_overwolf_layers(void) {
 }
 
 static void create_instance(void) {
+#ifdef MHXX_CUSTOM_VULKAN
+    volkInitializeCustom((PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr());
+    LOG("[vk] requested Android driver: %s\n", g_config.android_driver ? "Turnip v32 (sysmem)" : "System");
+#endif
     disable_overwolf_layers();
     Uint32 n_sdl = 0;
     const char *const *sdl_ext = SDL_Vulkan_GetInstanceExtensions(&n_sdl);
@@ -107,6 +111,9 @@ static void create_instance(void) {
         r = vkCreateInstance(&ci, NULL, &g_vk.inst);
     }
     if (r != VK_SUCCESS) FATAL("vkCreateInstance: %d (is a Vulkan 1.1 driver installed?)\n", r);
+#ifdef MHXX_CUSTOM_VULKAN
+    volkLoadInstance(g_vk.inst);
+#endif
     if (validate) {
         PFN_vkCreateDebugUtilsMessengerEXT f =
             (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(g_vk.inst, "vkCreateDebugUtilsMessengerEXT");
@@ -295,6 +302,9 @@ static void create_device(void) {
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f, .queueCreateInfoCount = 1,
                              .pQueueCreateInfos = &qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
     VK_CHECK(vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev));
+#ifdef MHXX_CUSTOM_VULKAN
+    volkLoadDevice(g_vk.dev);
+#endif
 #ifdef VK_EXT_depth_bias_control
     if (bias_ctl) g_vk.set_depth_bias2 = (PFN_vkCmdSetDepthBias2EXT)vkGetDeviceProcAddr(g_vk.dev, "vkCmdSetDepthBias2EXT");
 #endif
@@ -413,12 +423,17 @@ static VkPresentModeKHR present_mode(void) {
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 
+static bool surface_lost;  // Render-thread only; Android may replace ANativeWindow after backgrounding.
 static VkRenderPass sc_pass;
 static VkFramebuffer sc_fb[8];
 
 static void create_swapchain(void) {
     VkSurfaceCapabilitiesKHR caps;
-    VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_vk.phys, g_vk.surface, &caps));
+    VkResult surface_result = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_vk.phys, g_vk.surface, &caps);
+#ifdef __ANDROID__
+    if (surface_result == VK_ERROR_SURFACE_LOST_KHR) { surface_lost = true; return; }
+#endif
+    VK_CHECK(surface_result);
     int w, h;
     SDL_GetWindowSizeInPixels(ui_window(), &w, &h);
     VkExtent2D ext = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : (VkExtent2D){(uint32_t)w, (uint32_t)h};
@@ -456,7 +471,16 @@ static void create_swapchain(void) {
     FullScreenExclusiveInfo fse = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT,
                                    .fullScreenExclusive = FULL_SCREEN_EXCLUSIVE_DISALLOWED};
     if (no_exclusive) ci.pNext = &fse;
-    VK_CHECK(vkCreateSwapchainKHR(g_vk.dev, &ci, NULL, &g_vk.swapchain));
+    VkSwapchainKHR next_swapchain = VK_NULL_HANDLE;
+    VkResult swap_result = vkCreateSwapchainKHR(g_vk.dev, &ci, NULL, &next_swapchain);
+#ifdef __ANDROID__
+    if (swap_result == VK_ERROR_SURFACE_LOST_KHR || swap_result == VK_ERROR_NATIVE_WINDOW_IN_USE_KHR) {
+        surface_lost = true;
+        return;
+    }
+#endif
+    VK_CHECK(swap_result);
+    g_vk.swapchain = next_swapchain;
     for (uint32_t i = 0; i < g_vk.sc_count; i++) {
         vkDestroyFramebuffer(g_vk.dev, sc_fb[i], NULL);
         vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
@@ -520,12 +544,49 @@ static VkSemaphore binary_semaphore(void) {
 typedef struct { uint32_t image; VkSemaphore acquired; bool ok; } Frame;
 static Frame cur_frame;
 
+#ifdef __ANDROID__
+// A new Android native window needs a new VkSurfaceKHR, not only a swapchain.
+// All resources here are retired after submissions finish, under vk_lock().
+static bool recover_android_surface(void) {
+    vk_wait_seq(vk_pending_seq() - 1);
+    if (vkDeviceWaitIdle(g_vk.dev) != VK_SUCCESS) return false;
+    for (uint32_t i = 0; i < g_vk.sc_count; ++i) {
+        vkDestroyFramebuffer(g_vk.dev, sc_fb[i], NULL);
+        vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
+    }
+    g_vk.sc_count = 0;
+    if (g_vk.swapchain) vkDestroySwapchainKHR(g_vk.dev, g_vk.swapchain, NULL);
+    g_vk.swapchain = VK_NULL_HANDLE;
+    // A failed present may leave binary semaphores signalled. Never reuse them.
+    for (int i = 0; i < FRAMES; ++i) {
+        if (acquire_sem[i]) vkDestroySemaphore(g_vk.dev, acquire_sem[i], NULL);
+        acquire_sem[i] = VK_NULL_HANDLE;
+        slot_seq[i] = 0;
+    }
+    for (int i = 0; i < 8; ++i) {
+        if (done_sem[i]) vkDestroySemaphore(g_vk.dev, done_sem[i], NULL);
+        done_sem[i] = VK_NULL_HANDLE;
+    }
+    if (g_vk.surface) vkDestroySurfaceKHR(g_vk.inst, g_vk.surface, NULL);
+    g_vk.surface = VK_NULL_HANDLE;
+    if (!SDL_Vulkan_CreateSurface(ui_window(), g_vk.inst, NULL, &g_vk.surface)) return false;
+    surface_lost = false;
+    create_swapchain();
+    if (surface_lost || !g_vk.swapchain) { surface_lost = true; return false; }
+    LOG("[vk] Android surface recovered after background/resume\n");
+    return true;
+}
+#endif
+
 // Acquire the next window image and begin its render pass (cleared to black). false: nothing to draw into.
 static bool frame_begin(void) {
     cur_frame.ok = false;
     int w, h;
     SDL_GetWindowSizeInPixels(ui_window(), &w, &h);
     if (!w || !h || ui_window_away()) return false;  // minimised (or the window going away: ui.c)
+#ifdef __ANDROID__
+    if (surface_lost && !recover_android_surface()) return false;
+#endif
     // All GPU mutations happen here under vk_lock(), after resolving the old
     // scene. Existing attachment caches defer old image destruction safely.
     int msaa = config_live_msaa();
@@ -533,7 +594,7 @@ static bool frame_begin(void) {
     if (msaa != configured_msaa) { vk_set_msaa((uint32_t)msaa); configured_msaa = msaa; }
     if (!g_vk.swapchain || (uint32_t)w != g_vk.sc_extent.width || (uint32_t)h != g_vk.sc_extent.height ||
         config_live_vsync() != swapchain_vsync) recreate_swapchain();
-    if (!g_vk.swapchain) return false;
+    if (!g_vk.swapchain || surface_lost) return false;
     slot = (slot + 1) % FRAMES;
     if (!acquire_sem[slot]) acquire_sem[slot] = binary_semaphore();
     vk_wait_seq(slot_seq[slot]);
@@ -542,6 +603,13 @@ static bool frame_begin(void) {
         recreate_swapchain();
         r = vkAcquireNextImageKHR(g_vk.dev, g_vk.swapchain, UINT64_MAX, acquire_sem[slot], VK_NULL_HANDLE, &cur_frame.image);
     }
+#ifdef __ANDROID__
+    if (r == VK_ERROR_SURFACE_LOST_KHR) {
+        surface_lost = true;
+        LOG("[vk] Android surface lost; waiting to rebuild it\n");
+        return false;
+    }
+#endif
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) { LOG("[vk] acquire failed: %d\n", r); return false; }
     cur_frame.acquired = acquire_sem[slot];
     slot_seq[slot] = vk_pending_seq();
@@ -610,7 +678,8 @@ static void frame_end(const char *shot_path) {
     // (Android says SUBOPTIMAL whenever the system turns the image: a new swapchain would be no better. A new
     // window size is caught in frame_begin.)
 #ifdef __ANDROID__
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) recreate_swapchain();
+    if (r == VK_ERROR_SURFACE_LOST_KHR) surface_lost = true;
+    else if (r == VK_ERROR_OUT_OF_DATE_KHR) recreate_swapchain();
 #else
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_swapchain();
 #endif
@@ -754,7 +823,14 @@ void backend_init(void) {
     done = true;
     if (!ui_window()) FATAL("no window\n");
     create_instance();
+#ifdef __ANDROID__
+    // Initialization can reach Vulkan while Home or a document picker owns the
+    // native window. The UI thread keeps pumping lifecycle events meanwhile.
+    while (ui_window_away() || !SDL_Vulkan_CreateSurface(ui_window(), g_vk.inst, NULL, &g_vk.surface))
+        SDL_Delay(50);
+#else
     if (!SDL_Vulkan_CreateSurface(ui_window(), g_vk.inst, NULL, &g_vk.surface)) FATAL("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
+#endif
     pick_device();
     create_device();
     vk_exec_init();

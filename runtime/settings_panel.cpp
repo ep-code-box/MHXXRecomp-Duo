@@ -377,6 +377,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(gyro);
     SAME(show_battery);
     SAME(updates);
+    SAME(android_driver);
     SAME(hp.village);
     SAME(hp.stagger);
     SAME(hp.quests);
@@ -1492,8 +1493,8 @@ std::vector<Row> main_rows() {
         if (URGENTCREDIT_PORTED) add_bool(r, "urgent", "Urgent quests count for all", &c.share_urgent, ini("ShareUrgentCredit"));
         if (URGENTCREDIT_PORTED) add_bool(r, "deviant", "Deviant quests count for all", &c.share_deviant, ini("ShareDeviantCredit"));
         if (REWARDBOX_PORTED) {
-            add_bool(r, "rewards.hold", "Hold A to send items to box", &c.quest_hold_send, ini("HoldASend"));
-            r.back().help = tr("At the end of a quest, press and hold A on the Reward Box (Send to the Item Box option) to rapidly send items one-by-one, similar to World/Rise/Wilds.");
+            add_bool(r, "rewards.hold", "Press A once to send all items to box", &c.quest_hold_send, ini("HoldASend"));
+            r.back().help = tr("Press A once in the Reward Box to send all remaining items. B or a direction cancels; a rejected transfer stops automatically.");
         }
         if (!HPSCALE_PORTED) break;
         header(r, "hp.header", tr("Monster HP Scaling"));
@@ -1634,6 +1635,12 @@ std::vector<Row> main_rows() {
         r.back().help = tr("Copies a save's system and system_backup files into the app from any folder on this device. Your current save is kept. The app closes afterwards.");
         action(r, "export.save", tr("Export save"), []() { ui_request_import(3); });
         r.back().help = tr("Copies the save's system and system_backup files out to any folder on this device, as a backup or to move it to another device.");
+#ifdef MHXX_CUSTOM_VULKAN
+        header(r, "driver.header", "그래픽 드라이버");
+        add_choice(r, "android.driver", "Vulkan 드라이버", c.android_driver,
+            {"기본 드라이버", "Turnip v32 (시험 단계)"}, [](int v) { c.android_driver = v; }, ini("VulkanDriver"));
+        r.back().help = "저장한 뒤 앱을 완전히 종료하고 다시 실행하세요. 화면 오류나 충돌이 생기면 기본 드라이버로 되돌리세요.";
+#endif
         header(r, "game.header", tr("Game files and mods"));
         text(r, "game.folder", "Game files folder", c.game_dir, sizeof c.game_dir, *c.game_dir ? c.game_dir : tr("App folder (default)"),
              ini("GameFolder"));
@@ -2423,8 +2430,12 @@ void settings_panel(bool *open) {
     }
     if (request_back.exchange(false) || pressed(ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Escape))
         ask_back(open);
-    if (s.dropdown.open && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.dropdown.hovered)
-        close_dropdown();  // (a click elsewhere: on a row, it acts as it does with no dropdown open)
+    if (s.dropdown.open && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        // Touch can move and click in one frame. Last frame's hover state
+        // describes the old pointer position and must not discard this choice.
+        ImGuiWindow *popup = ImGui::FindWindowByName("Settings##dropdown");
+        if (!popup || !popup->Rect().Contains(ImGui::GetIO().MousePos)) close_dropdown();
+    }  // (a click elsewhere: on a row, it acts as it does with no dropdown open)
     bool pinned_guides = s.view == View::Main;
     bool clipped_body = false;
     auto *window = ImGui::GetCurrentWindow();

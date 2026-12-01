@@ -44,7 +44,7 @@ CMAKE_BUILD = cd $(1) && MAKEFLAGS= "$(CMAKE_DIR)/bin/cmake" -S src -B build -G 
                   -DANDROID_ABI=$(ABI) -DANDROID_PLATFORM=android-$(API) -DANDROID_STL=c++_static \
                   -DCMAKE_SHARED_LINKER_FLAGS="$(PAGE16)" -DCMAKE_POSITION_INDEPENDENT_CODE=ON $(2) > configure.log 2>&1 \
                   || { tail -20 configure.log; exit 1; }; \
-              MAKEFLAGS= "$(CMAKE_DIR)/bin/cmake" --build build --parallel $$(nproc) $(3) > build.log 2>&1 || { tail -30 build.log; exit 1; }
+              MAKEFLAGS= "$(CMAKE_DIR)/bin/cmake" --build build --parallel $$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu) $(3) > build.log 2>&1 || { tail -30 build.log; exit 1; }
 SDL3      := bundled
 SDL3_CONF := -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
 SDL3_NEED :=
@@ -67,3 +67,48 @@ FFMPEG_CONF += --enable-cross-compile --target-os=android --arch=$(if $(filter x
 LDFLAGS   := -shared -Wl,-soname,libmain.so -Wl,--no-undefined $(PAGE16) -Wl,--exclude-libs,ALL $(SDL_LIBS) $(AV_LIBS) -lvulkan $(SHADERC_LIBS) \
              -landroid -llog -ldl -lm -lz -static-libstdc++
 GAMELIB_LDFLAGS := -shared -Wl,-soname,libmhgugame.so -Wl,--no-undefined $(PAGE16) -L$(B)/lib/$(ABI) -lmain
+
+# Voice chat: pinned Opus, built for the same Android ABI as the runtime.
+OPUS_VER := 1.5.2
+OPUS_SHA256 := 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+OPUS_TAR := third_party/opus/opus-$(OPUS_VER).tar.gz
+OPUS_DIR := $(O)/opus-$(OPUS_VER)
+OPUS_LIBS := $(OPUS_DIR)/lib/libopus.a
+LIB_INC += -I$(OPUS_DIR)/include
+LIB_STAMPS += $(OPUS_DIR)/.built
+LDFLAGS += $(OPUS_LIBS) -lm
+
+$(OPUS_TAR):
+	@mkdir -p $(dir $@)
+	curl -fL --retry 3 -o $@.part https://downloads.xiph.org/releases/opus/opus-$(OPUS_VER).tar.gz
+	echo "$(OPUS_SHA256)  $@.part" | sha256sum -c -
+	mv -f $@.part $@
+
+$(OPUS_DIR)/.built: $(OPUS_TAR)
+	@echo "$(OPUS_SHA256)  $<" | sha256sum -c -
+	mkdir -p $(OPUS_DIR)/src
+	tar -xzf $< -C $(OPUS_DIR)/src --strip-components=1
+	$(call CMAKE_BUILD,$(OPUS_DIR),-DCMAKE_INSTALL_PREFIX="$(abspath $(OPUS_DIR))" -DBUILD_SHARED_LIBS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_BUILD_PROGRAMS=OFF,--target install)
+	touch $@
+$(OPUS_LIBS): $(OPUS_DIR)/.built ;
+
+ifeq ($(ABI),arm64-v8a)
+LDFLAGS := $(filter-out -lvulkan,$(LDFLAGS))
+ADRENO_BUILD := $(O)/adrenotools
+DRIVER_LIBS := $(B)/lib/$(ABI)/libmhxxvulkan.so $(B)/lib/$(ABI)/libturnip_v32.so
+LIB_STAMPS += $(ADRENO_BUILD)/.built
+$(ADRENO_BUILD)/.built: third_party/adrenotools/CMakeLists.txt
+	@mkdir -p $(ADRENO_BUILD)
+	"$(CMAKE_DIR)/bin/cmake" -S third_party/adrenotools -B $(ADRENO_BUILD) -G Ninja -DCMAKE_MAKE_PROGRAM="$(CMAKE_DIR)/bin/ninja" -DCMAKE_TOOLCHAIN_FILE="$(NDK)/build/cmake/android.toolchain.cmake" -DANDROID_ABI=$(ABI) -DANDROID_PLATFORM=android-$(API) -DANDROID_STL=c++_static -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_SHARED_LINKER_FLAGS="$(PAGE16)"
+	"$(CMAKE_DIR)/bin/cmake" --build $(ADRENO_BUILD) --parallel 8
+	@mkdir -p $(B)/lib/$(ABI)
+	cp $(ADRENO_BUILD)/src/hook/*.so $(B)/lib/$(ABI)/
+	touch $@
+$(B)/lib/$(ABI)/libturnip_v32.so: third_party/turnip-v32/libvulkan_freedreno.so
+	@mkdir -p $(dir $@)
+	cp $< $@
+$(B)/lib/$(ABI)/libmhxxvulkan.so: android/vulkan_loader.c $(ADRENO_BUILD)/.built $(SDL3_DIR)/.built
+	$(CXX) -x c -O2 -shared -fvisibility=hidden $(PAGE16) -Wl,-soname,libmhxxvulkan.so -I$(SDL3_DIR)/include -Ithird_party/adrenotools/include -c $< -o $(O)/vulkan_loader.o
+	$(CXX) -shared $(PAGE16) -Wl,-soname,libmhxxvulkan.so -Wl,--exclude-libs,ALL $(O)/vulkan_loader.o $(ADRENO_BUILD)/libadrenotools.a $(ADRENO_BUILD)/lib/linkernsbypass/liblinkernsbypass.a $(SDL_LIBS) -landroid -llog -ldl -static-libstdc++ -o $@
+$(EXE): | $(DRIVER_LIBS)
+endif

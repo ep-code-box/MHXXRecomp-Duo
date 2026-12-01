@@ -45,7 +45,8 @@ static void start_launcher(void) {
     else LOG("[ui] launcher not started (%s): %s\n", exe, SDL_GetError());
 }
 static SDL_AtomicInt away;
-bool ui_window_away(void) { return SDL_GetAtomicInt(&away) != 0; }
+static SDL_AtomicInt backgrounded;
+bool ui_window_away(void) { return SDL_GetAtomicInt(&away) != 0 || SDL_GetAtomicInt(&backgrounded) != 0; }
 #ifdef __ANDROID__
 bool android_import(int what, bool running);  // (runtime/platform/android.c)
 int android_take_picked(char *out, size_t size);
@@ -306,6 +307,10 @@ void ui_init(void) {
 #ifdef __ANDROID__
     if (g_config.save_dir[0]) g_save_dir = g_config.save_dir;  // ([Android] SaveFolder: MHGU_SAVE_DIR still wins, fs.c)
     android_config_loaded();
+#ifdef MHXX_CUSTOM_VULKAN
+    SDL_setenv_unsafe("MHXX_TURNIP", g_config.android_driver ? "1" : "0", 1);
+    SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, "libmhxxvulkan.so");
+#endif
 #else
     if (g_config.save_location[0]) {  // ([Application] SaveLocation: MHGU_SAVE_DIR still wins, fs.c)
         static char save[1100];
@@ -378,6 +383,12 @@ int ui_run(void) {
                     overlay_request_close();
                     continue;
                 }
+#ifdef __ANDROID__
+                if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND || e.type == SDL_EVENT_DID_ENTER_BACKGROUND)
+                    SDL_SetAtomicInt(&backgrounded, 1);
+                else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND)
+                    SDL_SetAtomicInt(&backgrounded, 0);
+#endif
                 host_input_event(&e);
             } while (SDL_PollEvent(&e));
         }

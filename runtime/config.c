@@ -452,7 +452,7 @@ static const char DEFAULT_INI[] =
     "HubHP = 2.0\n"
     "\n"
     "[Quest Rewards]\n"
-    "; At the end of a quest, press and hold A on the Reward Box (Send to the Item Box option) to rapidly send items one-by-one, similar to World/Rise/Wilds.\n"
+    "; Press A once in the Reward Box to send all remaining items. B or a direction cancels; a rejected transfer stops automatically.\n"
     "; Default: On\n"
     "HoldASend = On\n"
     "\n"
@@ -744,6 +744,7 @@ const ConfigSetting g_settings[] = {
     PAD("PadRightStickClick", PAD_RSTICK),
     {"Multiplayer", "Port", SET_INT, F(ldn_port), 0, 1, 65535, NULL, NULL, false, ERR_NET},
     {"Android", "SaveFolder", SET_TEXT, F(save_dir), sizeof g_config.save_dir, 0, 0, NULL, NULL, true, ERR_FOLDER},
+    {"Android", "VulkanDriver", SET_CHOICE, F(android_driver), 0, 0, 0, "System,TurnipV32", NULL, true, ERR_MISC},
     {"Android", "GameFolder", SET_TEXT, F(game_dir), sizeof g_config.game_dir, 0, 0, NULL, NULL, true, ERR_GAME_FOLDER},
     {"Multiplayer", "Join", SET_TEXT, F(ldn_join), sizeof g_config.ldn_join, 0, 0, NULL, NULL, false, ERR_NET},
     {"Multiplayer", "Nickname", SET_TEXT, F(nickname), sizeof g_config.nickname, 0, 0, NULL, NULL, false, ERR_NET},

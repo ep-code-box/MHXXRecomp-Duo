@@ -33,7 +33,7 @@ APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 BAT         := $(if $(wildcard $(BUILD_TOOLS)/d8.bat),.bat)
 SDK_ENV     := JAVA_HOME="$(call win_path,$(JDK))" PATH="$(JDK)/bin:$$PATH"
 APK_DEPS     = android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
-               android/apk.py $(wildcard extras/pipelines.list) $(LICENSE_TXT) $(BONUS)
+               $(DRIVER_LIBS) android/apk.py $(wildcard extras/pipelines.list) $(LICENSE_TXT) $(BONUS)
 DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key-pass pass:android
 # (no --key-pass: the keystore's; apksigner would read a second line of the same file for it. No v4 signature: it only
 # serves adb's incremental install, and would leave an .idsig file beside the APK in dist/)

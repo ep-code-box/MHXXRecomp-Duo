@@ -25,6 +25,21 @@ import java.io.OutputStream;
 import org.libsdl.app.SDLActivity;
 
 public class MHGUActivity extends SDLActivity {
+    public static native long nativeDexQuest();
+    public static native String nativeDexTextPath(int table,boolean original);
+    private DexCompanion dex;
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (dex == null) dex = new DexCompanion(this);
+        dex.start();
+    }
+
+    @Override protected void onStop() {
+        if (dex != null) dex.stop();
+        super.onStop();
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         if (saved == null) offerCrashLog();  // (before SDL starts the game, which starts log.txt over)

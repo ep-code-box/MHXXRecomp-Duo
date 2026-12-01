@@ -1,0 +1,5 @@
+Mainline Turnip v32, whitebelyash/AdrenoToolsDrivers release tu_v32
+https://github.com/whitebelyash/AdrenoToolsDrivers/releases/tag/tu_v32
+https://github.com/whitebelyash/mesa-unified/tree/turnip/gen8
+Unmodified binary; renamed to libturnip_v32.so when packaged.
+A722: experimental, TU_DEBUG=sysmem required.

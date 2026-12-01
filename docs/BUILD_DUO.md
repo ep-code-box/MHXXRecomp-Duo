@@ -1,0 +1,198 @@
+# 레트로이드 포켓 듀오용 빌드 안내서 (처음 하는 분용)
+
+이 포크는 **완성된 앱(APK)을 나눠 주지 않습니다.** 게임 코드가 들어가기 때문에 각자 자기 게임 파일로 직접 만들어야 해요.
+어렵게 들릴 수 있지만, 아래를 **위에서부터 순서대로** 따라 하면 됩니다. 명령은 복사해서 붙여 넣기만 하면 돼요.
+
+> 이 안내서는 **macOS(애플 실리콘 맥)**에서 실제로 끝까지 해 본 순서입니다. 윈도우는 맨 아래 [윈도우에서](#윈도우에서)를 보세요.
+
+---
+
+## 0. 준비물 체크리스트
+
+| 준비물 | 설명 |
+|---|---|
+| ☐ **게임 파일** | 본인 스위치에서 뽑은 **몬스터헌터 더블크로스 Nintendo Switch Ver. 일본판 + 1.5.1 업데이트**가 합쳐진 `exefs` 폴더와 `romfs` 폴더. 뽑는 방법은 안내하지 않습니다. |
+| ☐ **한글패치** | `MHXX_NX_1.5_kor_v2.zip` (제작자가 배포하는 곳에서 받으세요) |
+| ☐ **MHGU 데이터베이스** | 도감 자료용. 아래 3단계에서 받습니다 (MIT 라이선스, 무료) |
+| ☐ **레트로이드 포켓 듀오** + USB-C 케이블 | 앱 설치용 |
+| ☐ **맥의 빈 공간 60GB 이상** | 게임 파일, 빌드 도구, 빌드 결과물 |
+| ☐ **시간 1~2시간** | 처음 한 번만. 대부분 기다리는 시간이에요 |
+
+> ⚠️ 게임 파일, 한글패치, 만든 APK, 도감 자료(`dex_*.json`)는 **절대 남에게 나눠 주지 마세요.**
+
+---
+
+## 1. 도구 설치 (처음 한 번만)
+
+### 1-1. 터미널 열기
+`Command(⌘) + Space` → `터미널` 입력 → Enter. 앞으로 나오는 명령은 모두 이 창에 붙여 넣고 Enter를 누르면 됩니다.
+
+### 1-2. 맥 개발 도구
+```bash
+xcode-select --install
+```
+창이 뜨면 **설치**를 누르세요. "이미 설치되어 있다"는 말이 나오면 그냥 넘어가면 됩니다.
+
+### 1-3. Android Studio와 SDK
+1. [Android Studio](https://developer.android.com/studio)를 받아 설치하고 한 번 실행합니다. 처음 나오는 설정 마법사는 **기본값(Standard)**으로 끝까지 진행하세요.
+2. 시작 화면에서 **More Actions → SDK Manager**를 엽니다.
+3. **SDK Platforms** 탭에서 **Android 16 (API 36)**에 체크.
+4. **SDK Tools** 탭 오른쪽 아래 **Show Package Details**를 켜고 아래에 체크:
+   - **Android SDK Build-Tools** → `35.0.0`
+   - **NDK (Side by side)** → `28.2.13676358` (28로 시작하는 것)
+   - **CMake** → `3.22.1`
+   - **Android SDK Platform-Tools**
+5. **Apply**를 눌러 설치합니다.
+
+> 여기까지 하면 Java(JDK)도 Android Studio 안에 같이 들어 있어서 따로 설치할 필요가 없어요.
+
+### 1-4. 소스 받기
+```bash
+cd ~
+git clone https://github.com/ep-code-box/MHXXRecomp-Duo.git
+cd MHXXRecomp-Duo
+```
+
+### 1-5. 파이썬 준비
+```bash
+python3 -m venv tools/venv
+tools/venv/bin/pip install -r tools/requirements.txt pillow
+```
+
+---
+
+## 2. 게임 파일 넣기
+
+`MHXXRecomp-Duo` 폴더 안에 `game` 폴더를 만들고, 그 안에 `exefs`와 `romfs`를 넣으세요. 이렇게 되면 맞아요.
+
+```
+MHXXRecomp-Duo/
+└─ game/
+   ├─ exefs/
+   └─ romfs/
+```
+
+한글패치는 `MHXX_NX_1.5_kor_v2.zip`을 **아무 데나 풀어 두세요**(예: 다운로드 폴더). 풀면 안쪽에
+`0100C3800049C000/romfs` 폴더가 있어요. 이 `romfs` 폴더의 위치를 기억해 두세요.
+
+---
+
+## 3. MHGU 데이터베이스 받기
+
+도감의 채집·출현 자료에 씁니다.
+
+```bash
+curl -L -o mhgu.db.zip https://github.com/gatheringhallstudios/MHGenDatabase/raw/develop/app/src/main/assets/databases/mhgu.db.zip
+unzip -o mhgu.db.zip
+```
+
+`MHXXRecomp-Duo` 폴더 안에 `mhgu.db`가 생기면 성공이에요.
+
+---
+
+## 4. 빌드하기
+
+### 4-1. 빌드에 쓸 경로 알려 주기
+터미널을 새로 열 때마다 이 세 줄을 먼저 붙여 넣으세요.
+
+```bash
+cd ~/MHXXRecomp-Duo
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+```
+
+### 4-2. 게임 코드 변환 (처음 한 번, 오래 걸려요)
+```bash
+make gen GAME=game PY=tools/venv/bin/python
+```
+게임 코드를 다시 컴파일할 수 있게 바꿉니다. 맥 성능에 따라 **수십 분** 걸릴 수 있어요. 끝날 때까지 터미널을 닫지 마세요.
+
+### 4-3. 도감 자료 만들기
+아래 명령에서 `패치_romfs_경로`를 2단계에서 기억해 둔 한글패치 `romfs` 폴더로 바꾸세요.
+터미널에 폴더를 **끌어다 놓으면** 경로가 자동으로 들어가요.
+
+```bash
+source tools/venv/bin/activate
+tools/build-companion-data.sh game/romfs 패치_romfs_경로 mhgu.db
+```
+마지막에 `Companion data installed` 가 나오면 성공이에요.
+
+### 4-4. 앱 만들기
+```bash
+make PLATFORM=android ABI=arm64-v8a VERSION=0.11.1-duo.1 NET_VERSION=0.11.1 -j8
+```
+처음에는 꽤 걸려요. 마지막 줄에 `apk: build-android/mhgurecomp.apk` 가 나오면 완성입니다.
+
+- `VERSION`: 화면에 보이는 버전. 포크라는 걸 알 수 있게 `-duo`를 붙여 둡니다.
+- `NET_VERSION`: 멀티 상대(PC 등)와 **똑같아야** 하는 원작 버전. PC 쪽이 0.11.1이면 그대로 두세요.
+
+---
+
+## 5. 듀오에 설치하기
+
+### 5-1. 듀오에서 USB 디버깅 켜기 (처음 한 번)
+1. 설정 → **휴대전화 정보(태블릿 정보)** → **빌드 번호**를 7번 연속 누르기 → "개발자가 되었습니다"
+2. 설정 → 시스템 → **개발자 옵션** → **USB 디버깅** 켜기
+3. 케이블로 맥과 연결 → 듀오 화면에 뜨는 **"USB 디버깅을 허용하시겠습니까?"**에서 허용
+
+### 5-2. 앱 설치
+```bash
+"$ANDROID_HOME/platform-tools/adb" install -r build-android/mhgurecomp.apk
+```
+`Success`가 나오면 설치 완료예요.
+
+### 5-3. 게임 파일과 한글패치 넣기 (처음 한 번)
+앱을 **한 번 실행했다가 닫으세요**(앱 폴더가 만들어져요). 그다음:
+
+```bash
+A="$ANDROID_HOME/platform-tools/adb"
+D=/sdcard/Android/data/io.github.mhxxrecomp.app/files
+"$A" push game/exefs game/romfs $D/data/
+"$A" shell mkdir -p $D/mods/MHXX_NX_1.5_kor_v2/0100C3800049C000
+"$A" push 패치_romfs_경로 $D/mods/MHXX_NX_1.5_kor_v2/0100C3800049C000/
+```
+게임 파일이 커서 **몇 분** 걸려요. 끝나면 앱을 다시 켜면 됩니다.
+
+> 케이블 없이 하고 싶으면: 게임 폴더를 듀오에 복사한 뒤 앱의 **게임 파일 가져오기**에서 고르고,
+> 한글패치는 설정(− 와 + 동시에) → **안드로이드** → **모드 가져오기**에서 zip을 고르면 됩니다.
+
+### 5-4. 다음에 업데이트할 때
+4-1 → (`git pull`) → 4-3 → 4-4 → 5-2만 하면 돼요. **앱을 지우지 말고 덮어 설치하세요.** 지우면 게임 파일과 세이브가 같이 지워집니다.
+
+---
+
+## 6. 듀오 설정 (권장)
+
+| 설정 | 어디서 | 왜 |
+|---|---|---|
+| **컨트롤러 스타일 → 엑스박스 스타일** | 레트로이드 설정 → 컨트롤러 | 버튼 위치가 엇갈려 인식되는 문제 해결 |
+| 게임 버튼 그림 | 게임 설정(− 와 + 동시에) → 조작 → 게임 버튼 표시 | 원하는 버튼 그림(Switch/Xbox/PlayStation) |
+| **초점 모드 → 위쪽 화면에 잠금** | 듀얼 스크린 도우미 → 초점 모드 | 위 화면 둘레의 초록 테두리가 거슬릴 때 |
+
+아래 화면 도감은 **터치**로 쓰고, 게임패드는 계속 위 게임을 조작합니다.
+
+---
+
+## 7. 안 될 때
+
+| 증상 | 해결 |
+|---|---|
+| `make: command not found` | 1-2단계(`xcode-select --install`)를 다시 하세요. |
+| `no Android NDK in ...` | 1-3단계에서 **NDK (Side by side)**를 설치했는지, 4-1의 `ANDROID_HOME`을 넣었는지 확인. |
+| `No module named PIL` | 4-3의 `source tools/venv/bin/activate`를 먼저 했는지 확인. |
+| `adb: no devices` | 케이블 연결, USB 디버깅 켜기, 듀오 화면의 허용 창을 확인. |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 다른 컴퓨터에서 만든 앱이 깔려 있는 경우예요. **세이브를 먼저 백업**한 뒤 지우고 다시 설치하세요. |
+| 앱이 "게임 파일이 없다"고 함 | 5-3에서 `data/exefs`, `data/romfs`가 제자리에 들어갔는지 확인. |
+| 도감이 비어 있거나 지도가 없음 | 4-3을 다시 하고 4-4, 5-2로 다시 설치. |
+| PC 친구와 멀티가 안 됨 | 양쪽 `NET_VERSION`(원작 버전)과 **매칭 키**가 같은지 확인. 메뉴는 "근처의 친구와 놀기(로컬 플레이)". |
+
+이 포크의 문제는 **원작 저장소가 아니라** [이 포크의 Issues](https://github.com/ep-code-box/MHXXRecomp-Duo/issues)에 남겨 주세요.
+게임 파일, 한글패치, 세이브, 도감 자료는 첨부하지 마세요.
+
+---
+
+## 윈도우에서
+
+원작의 [BUILD.md](BUILD.md)대로 **MSYS2 UCRT64**를 준비하고, Android Studio의 SDK를 `C:\Android\Sdk`에, JDK를 `C:\Android\jdk-21`에 두면
+([안드로이드 빌드 메모](research/android.md)) 위 2~5단계를 MSYS2 창에서 같은 순서로 할 수 있습니다.
+다만 이 포크의 윈도우 빌드는 **직접 시험해 보지 않았어요.** 막히면 이슈로 알려 주세요.

@@ -21,6 +21,11 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"  // (RegisterUserTexture: the game's pictures for plugins)
+#if defined(__ANDROID__) && !defined(MHGU_NULL_BACKEND)
+// Already embedded by hangulfont.c; Android system fonts may use CFF2,
+// which the stb_truetype loader cannot parse and aborts on.
+extern "C" const unsigned char mhxx_paperlogy_ttf[], mhxx_paperlogy_ttf_end[];
+#endif
 #ifndef MHGU_NULL_BACKEND
 #include "backends/imgui_impl_vulkan.h"
 #else  // (no renderer: no overlay)
@@ -454,6 +459,19 @@ void overlay_init(const char *font_path, float font_size, int menu_key) {
     cfg.SizePixels = g_font_size;
     ImFont *font = font_path ? io.Fonts->AddFontFromFileTTF(font_path, g_font_size, &cfg) : nullptr;
     if (!font) io.Fonts->AddFontDefaultVector(&cfg);
+#if defined(__ANDROID__) && !defined(MHGU_NULL_BACKEND)
+    {
+        ImFontConfig merge;
+        merge.MergeMode = true;
+        merge.SizePixels = g_font_size;
+        merge.FontDataOwnedByAtlas = false;  // Static bytes in the runtime, never heap-owned.
+        bool ok = io.Fonts->AddFontFromMemoryTTF(
+            const_cast<unsigned char *>(mhxx_paperlogy_ttf),
+            static_cast<int>(mhxx_paperlogy_ttf_end - mhxx_paperlogy_ttf),
+            g_font_size, &merge) != nullptr;
+        LOG("[overlay] Hangul font embedded Paperlogy%s\n", ok ? "" : ": could not be read");
+    }
+#else
     if (const char *ko = korean_font()) {
         ImFontConfig merge;
         merge.MergeMode = true;
@@ -462,6 +480,7 @@ void overlay_init(const char *font_path, float font_size, int menu_key) {
         LOG("[overlay] Hangul font %s%s\n", ko, ok ? "" : ": could not be read");
     } else
         LOG("[overlay] no Hangul font found (put one at fonts/menu.ttf): Korean shows as boxes\n");
+#endif
     if (const char *ja = japanese_font()) {
         ImFontConfig merge;
         merge.MergeMode = true;

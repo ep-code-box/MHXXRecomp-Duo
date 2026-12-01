@@ -171,8 +171,11 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # release built before its tag is made.
 VERSION ?= $(shell git describe --tags 2>/dev/null || echo unknown)
 
+# The display build may carry a platform-only suffix; wire compatibility is explicit.
+NET_VERSION ?= $(VERSION)
+
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(IMGUI_OBJ) \
-           $(O)/updater/sha256.o $(O)/updater/http.o $(O)/updater/json.o $(ICON_RES) $(RNNOISE_OBJ)
+           $(O)/updater/sha256.o $(if $(ANDROID),,$(O)/updater/http.o $(O)/updater/json.o) $(ICON_RES) $(RNNOISE_OBJ)
 # RNNoise 0.1.1 (third_party/rnnoise, BSD): voice chat's noise suppression (runtime/voice.c)
 RNNOISE_SRC := $(addprefix third_party/rnnoise/src/,denoise.c rnn.c rnn_data.c pitch.c kiss_fft.c celt_lpc.c)
 RNNOISE_OBJ := $(patsubst third_party/rnnoise/src/%.c,$(O)/rnnoise/%.o,$(RNNOISE_SRC))
@@ -293,14 +296,14 @@ $(O)/shader.id: FORCE
 $(O)/rt/nvn/vulkan/exec.o: $(O)/shader.id
 $(O)/rt/nvn/vulkan/exec.o: RTFLAGS += -DSHADER_ID='"$(SHADER_ID)"'
 $(O)/version.id: FORCE
-	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(VERSION)' ] || echo '$(VERSION)' > $@
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(VERSION)|$(NET_VERSION)' ] || echo '$(VERSION)|$(NET_VERSION)' > $@
 $(O)/rt/ui.o: extras/icon/mhgurecomp-128.png
 # (the font the Korean patch's Hangul is drawn again from, built in: .incbin, the path relative to the repository)
 $(O)/rt/nvn/vulkan/hangulfont.o: third_party/paperlogy/Paperlogy-5Medium.ttf runtime/nvn/vulkan/hangulfont_ks.h
 # (MHGU's fingerprints for GU data mods, built in: tools/gumanifest)
 $(O)/rt/gumods.o: extras/gu140.idx
 $(O)/rt/main.o: $(O)/version.id
-$(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"'
+$(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"' -DMHGU_NET_VERSION='"$(NET_VERSION)"'
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
@@ -325,9 +328,22 @@ $(O)/imgui/%.o: $(IMGUI)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -w -c $< -o $@
 
+ifeq ($(ANDROID),android)
+ifeq ($(ABI),arm64-v8a)
+VK_DISPATCH := -DMHXX_CUSTOM_VULKAN -Ithird_party/volk -include third_party/volk/volk.h
+RTFLAGS += $(VK_DISPATCH)
+IMGUIFLAGS += $(VK_DISPATCH) -DIMGUI_IMPL_VULKAN_USE_VOLK
+FSRFLAGS += $(VK_DISPATCH)
+RT_OBJ += $(O)/volk.o
+$(O)/volk.o: third_party/volk/volk.c third_party/volk/volk.h
+	@mkdir -p $(dir $@)
+	$(CC) -O2 -Ithird_party/volk -c $< -o $@
+endif
+endif
+$(RT_OBJ): $(if $(VK_DISPATCH),third_party/volk/volk.h)
 $(O)/rt/nvn/vulkan/vma.o: runtime/nvn/vulkan/vma.cpp
 	@mkdir -p $(dir $@)
-	$(CXX) -O2 -w $(NOPATH) -Ithird_party/vk_mem_alloc -c $< -o $@
+	$(CXX) -O2 -w $(NOPATH) $(VK_DISPATCH) -Ithird_party/vk_mem_alloc -c $< -o $@
 
 $(O)/fsr/%.c.o: $(FSR)/%.c
 	@mkdir -p $(dir $@)
@@ -338,7 +354,7 @@ $(O)/fsr/%.cpp.o: $(FSR)/%.cpp
 	$(CXX) -std=c++17 $(FSRFLAGS) -include $(FSR)/src/$(if $(filter windows,$(PLATFORM)),ffx_mingw_portability.hpp,ffx_1_1_4_portability.hpp) -c $< -o $@
 
 $(EXE): $(RT_OBJ) $(AV_DEPS)
-	@mkdir -p $(B)
+	@mkdir -p "$(dir $@)"
 	$(CXX) -o "$@" $^ $(LDFLAGS)
 	$(GLIBC_CHECK)
 
@@ -446,7 +462,7 @@ $(B)/pipelines.list: extras/pipelines.list
 
 LICENSE_TXT = $(B)/licenses/LICENSE.txt $(B)/licenses/THIRD_PARTY_NOTICES.txt $(if $(AV_DEPS),$(B)/licenses/FFmpeg.txt) \
               $(if $(SDL_DEPS),$(B)/licenses/SDL3.txt) $(if $(SHADERC_DEPS),$(B)/licenses/shaderc.txt) \
-              $(if $(filter 1,$(NULL_GPU)),,$(B)/licenses/Paperlogy.txt)
+              $(if $(filter 1,$(NULL_GPU)),,$(B)/licenses/Paperlogy.txt) $(if $(ANDROID),$(B)/licenses/Opus.txt $(B)/licenses/AndroidVulkan.txt $(B)/licenses/MHGUFieldData.txt)
 licenses: $(LICENSE_TXT)
 $(B)/licenses/%.txt: %
 	@mkdir -p $(dir $@)
@@ -589,3 +605,17 @@ test-settings-panel: $(O)/rt/settings_panel.o $(O)/rt/modorder.o $(O)/rt/arcmerg
 .PHONY: test-settings-locale
 test-settings-locale:
 	$(PY) tests/test_settings_locale.py
+
+ifeq ($(PLATFORM),android)
+$(B)/licenses/Opus.txt: $(OPUS_DIR)/.built
+	@mkdir -p $(dir $@)
+	cp $(OPUS_DIR)/src/COPYING $@
+endif
+
+$(B)/licenses/AndroidVulkan.txt: third_party/volk/LICENSE.md third_party/adrenotools/LICENSE third_party/adrenotools/lib/linkernsbypass/LICENSE third_party/turnip-v32/MIT.txt
+	@mkdir -p $(dir $@)
+	@cat $^ > $@
+
+$(B)/licenses/MHGUFieldData.txt: third_party/mhgu-database/LICENSE.txt third_party/mhgu-database/SOURCE.txt third_party/mhxx-field/SOURCE.txt
+	@mkdir -p $(dir $@)
+	@cat $^ > $@

@@ -47,7 +47,7 @@ import java.util.Map;
 public class ImportActivity extends Activity {
     public static final int GAME = 1, SAVE = 2, EXPORT = 3, FOLDER = 4, MOD_ZIP = 5, MOD_FOLDER = 6, GAME_FOLDER = 7;
     public static final int RUNNING = 0, DONE = 1, CANCELLED = 2, FAILED = 3;
-    static final long SAVE_SIZE = 0x4eb8bcL;  // (a save's system file: runtime/services/bonus.c)
+    static final long SAVE_SIZE = 0x481dacL;  // MHXX Switch system (36-byte header + 3DS body).
     static final int PICK = 1, ALL_FILES = 2;
 
     private static volatile int state = CANCELLED;
@@ -763,7 +763,7 @@ public class ImportActivity extends Activity {
                 ? (name.toLowerCase(Locale.ROOT).contains("backup") ? "system_backup" : "system") : null;
             if (as == null) return "\"" + name + "\" isn't a save file: pick the files named system and system_backup.";
             if (size >= 0 && size != SAVE_SIZE)
-                return "\"" + name + "\" isn't a Monster Hunter Generations Ultimate save (" + size + " bytes, a save has " + SAVE_SIZE + ").";
+                return "\"" + name + "\" isn't a Monster Hunter XX Switch save (" + size + " bytes, a save has " + SAVE_SIZE + ").";
             if (files.containsKey(as)) return "Two of the files picked are both the save's " + as + " file: pick one of each.";
             files.put(as, u);
         }
