@@ -40,6 +40,16 @@ DEVICE_ARCH_thor-base := $(DEVICE_ARCH_thor)
 DEVICE_ARCH_thor-pro  := $(DEVICE_ARCH_thor)
 DEVICE_ARCH_thor-max  := $(DEVICE_ARCH_thor)
 DEVICE_ARCH_thor-lite := -march=armv8.2-a+fp16+dotprod+rcpc -mtune=cortex-a77
+# The rendering resolution a fresh install starts with, for about 60 fps (the in-game settings change it any time).
+# duo: measured (village: 1080p 34-36 fps, 1600x900 46, 1280x720 58-59). The others are estimates from their GPUs.
+DEVICE_RENDER_duo       := 1280x720
+DEVICE_RENDER_duo-lite  := 960x540
+DEVICE_RENDER_thor      := Auto
+DEVICE_RENDER_thor-base := Auto
+DEVICE_RENDER_thor-pro  := Auto
+DEVICE_RENDER_thor-max  := Auto
+DEVICE_RENDER_thor-lite := 1280x720
+RENDER_DEFAULT := $(or $(DEVICE_RENDER_$(DEVICE)),Auto)
 ifneq ($(DEVICE),)
 ifeq ($(origin DEVICE_ARCH_$(DEVICE)),undefined)
 $(error unknown DEVICE=$(DEVICE): use duo, duo-lite, thor (thor-base, thor-pro, thor-max) or thor-lite)
@@ -221,6 +231,11 @@ IMGUIFLAGS := -O2 -g $(NOPATH) -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI)
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g $(NOPATH) -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -I$(IMGUI) $(OSFLAGS) $(LIB_INC)
+RTFLAGS  += -DMHXX_RENDER_DEFAULT='"$(RENDER_DEFAULT)"'
+# (config.c is rebuilt when the device's default rendering resolution changes)
+$(O)/render.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(RENDER_DEFAULT)' ] || echo '$(RENDER_DEFAULT)' > $@
+$(O)/rt/config.o: $(O)/render.id
 RTFLAGS  += -Ithird_party/rnnoise/include -DHAVE_RNNOISE
 # FSR 3.1 temporal upscaler (runtime/nvn/vulkan/fsr.c): third_party/fsr-vulkan = AMD FidelityFX SDK 1.1.4's FSR 3.1.4
 # upscaler (host scheduler, Vulkan backend, its GLSL) + a portable C wrapper, all MIT. No AMD binaries: the shaders are
@@ -304,12 +319,15 @@ test-cheats: $(LIB_STAMPS)
 	$(CC) $(RTFLAGS) tests/test_cheats.c runtime/cheats.c -lpthread -o $(O)/settings-test/test-cheats$(if $(filter windows,$(PLATFORM)),.exe)
 	cd $(O)/settings-test && ./test-cheats$(if $(filter windows,$(PLATFORM)),.exe)
 
-$(O)/gen/%.o: $(GEN)/%.c runtime/cpu.h runtime/vfp.h runtime/neon_rt.h
+$(O)/gen/%.o: $(GEN)/%.c runtime/cpu.h runtime/vfp.h runtime/neon_rt.h $(O)/genflags.id
 	@mkdir -p $(dir $@)
 	@$(CC) $(GENFLAGS) -c $< -o $@
 
 
 # the id as a file, rewritten only when it changes: both sides of the library interface rebuild together
+# (the game code is rebuilt when its flags change: GENOPT, DEVICE)
+$(O)/genflags.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(GENFLAGS)' ] || echo '$(GENFLAGS)' > $@
 $(O)/gamelib.id: FORCE
 	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(GAMELIB_ID)' ] || echo '$(GAMELIB_ID)' > $@
 

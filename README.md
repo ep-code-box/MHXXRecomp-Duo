@@ -43,7 +43,7 @@ tools/build-companion-data.sh game/romfs <한글패치 romfs> <mhgu.db>
 make PLATFORM=android ABI=arm64-v8a DEVICE=duo   # 기기별: duo, duo-lite, thor(베이스/프로/맥스), thor-lite
 ```
 
-`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)입니다. 버전은 기본값이 `0.11.1-duo`, 멀티 버전은 `0.11.1`이에요.
+`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)와 60fps 근처가 나오는 처음 렌더 해상도(듀오 1280×720, 실측 58~59fps)입니다. 해상도는 게임 설정에서 언제든 바꿀 수 있고, 다른 기기 값은 추정이라 [안내서](docs/BUILD_DUO.md#화면이-느리거나-흐릴-때)대로 알려 주시면 고쳐 둡니다. 버전은 기본값이 `0.11.1-duo`, 멀티 버전은 `0.11.1`이에요.
 
 ---
 

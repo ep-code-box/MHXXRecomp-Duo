@@ -5,6 +5,11 @@
 //   MHGU_WINDOW=WxH      windowed at that size, MHGU_RENDER=WxH  3D resolution, MHGU_MSAA=1|2|4|8, MHGU_FXAA=0|1,
 //                        MHGU_RT16=0|1 (SmoothGradients), MHGU_PAD_POSITIONAL=0|1 (test runs; override the file)
 #include <ctype.h>
+// The rendering resolution a fresh mhgurecomp.ini starts with (and "default" resets to): Auto upstream; an Android
+// device preset (Makefile DEVICE=) may start lower so that device reaches 60 fps (the Duo: 1280x720, measured).
+#ifndef MHXX_RENDER_DEFAULT
+#define MHXX_RENDER_DEFAULT "Auto"
+#endif
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -150,8 +155,8 @@ static const char DEFAULT_INI[] =
     "\n"
     "; Rendering resolution (WxH)\n"
     "; Higher = sharper (for supersampling)\n"
-    "; Default: Auto\n"
-    "RenderResolution = Auto\n"
+    "; Default: " MHXX_RENDER_DEFAULT "\n"
+    "RenderResolution = " MHXX_RENDER_DEFAULT "\n"
     "\n"
     "; Set to 16:9 to preserve the game's native aspect ratio\n"
     "; Default: Auto\n"
@@ -691,7 +696,7 @@ const ConfigSetting g_settings[] = {
     {"Display", "Mode", SET_CHOICE, F(display_mode), 0, 0, 0,
      "Windowed|window,Fullscreen|exclusive|exclusivefullscreen,Borderless|borderless*", NULL, true, ERR_SIZE},
     {"Display", "Resolution", SET_SIZE, F(width), F(height), 0, 0, "Desktop|auto", NULL, true, ERR_SIZE},
-    {"Display", "RenderResolution", SET_SIZE, F(render_w), F(render_h), 0, 0, "Auto", NULL, true, ERR_SIZE},
+    {"Display", "RenderResolution", SET_SIZE, F(render_w), F(render_h), 0, 0, MHXX_RENDER_DEFAULT, NULL, true, ERR_SIZE},
     {"Display", "AspectRatio", SET_ASPECT, F(aspect_ratio), 0, 0.5f, 10.0f, NULL, NULL, true, ERR_ASPECT},
     {"Display", "FOV", SET_FLOAT, F(fov), 0, 0.5f, 2.0f, NULL, NULL, false, ERR_VIEW},
     {"Display", "UIAnchor", SET_CHOICE, F(ui_anchor), 0, 0, 0, "Center|1|16:9,21:9|2,32:9|3,Edges", anchor_values, true,
