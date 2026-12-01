@@ -169,10 +169,14 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # VERSION: this build's release (git describe: 0.10.3 on a release's tag, 0.10.3-4-gabc1234 after it), in the log and
 # the release's version.txt (tools/dist.py; the launcher's update compares it with GitHub's). make dist VERSION=0.10.4 for a
 # release built before its tag is made.
-VERSION ?= $(shell git describe --tags 2>/dev/null || echo unknown)
+# Retroid Pocket Duo fork (unofficial): the version shown says it is the fork (the original author asked for it, so
+# players don't mistake its different behaviour for upstream's); multiplayer still matches the upstream release it is
+# based on. Update UPSTREAM_VERSION when merging a new upstream release.
+UPSTREAM_VERSION := 0.11.1
+VERSION ?= $(UPSTREAM_VERSION)-duo
 
 # The display build may carry a platform-only suffix; wire compatibility is explicit.
-NET_VERSION ?= $(VERSION)
+NET_VERSION ?= $(UPSTREAM_VERSION)
 
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(IMGUI_OBJ) \
            $(O)/updater/sha256.o $(if $(ANDROID),,$(O)/updater/http.o $(O)/updater/json.o) $(ICON_RES) $(RNNOISE_OBJ)

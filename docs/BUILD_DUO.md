@@ -123,8 +123,8 @@ make PLATFORM=android ABI=arm64-v8a VERSION=0.11.1-duo.1 NET_VERSION=0.11.1 -j8
 ```
 처음에는 꽤 걸려요. 마지막 줄에 `apk: build-android/mhgurecomp.apk` 가 나오면 완성입니다.
 
-- `VERSION`: 화면에 보이는 버전. 포크라는 걸 알 수 있게 `-duo`를 붙여 둡니다.
-- `NET_VERSION`: 멀티 상대(PC 등)와 **똑같아야** 하는 원작 버전. PC 쪽이 0.11.1이면 그대로 두세요.
+- `VERSION`: 화면에 보이는 버전. 포크라는 걸 알 수 있게 `-duo`가 붙어요. 빼고 `make`만 해도 기본값이 `0.11.1-duo`예요.
+- `NET_VERSION`: 멀티 상대(PC 등)와 **똑같아야** 하는 원작 버전. 빼도 기본값이 `0.11.1`이에요.
 
 ---
 
