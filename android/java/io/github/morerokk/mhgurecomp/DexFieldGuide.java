@@ -71,7 +71,7 @@ final class DexFieldGuide {
   for(Iterator<String> it=areas.keys();it.hasNext();){String a=it.next();JSONArray rows=areas.optJSONArray(a);for(int i=0;rows!=null&&i<rows.length();i++){JSONArray r=rows.optJSONArray(i);if(r!=null&&r.optInt(0)==monster)out.put(a,(out.containsKey(a)?out.get(a):0)+r.optInt(1));}}
   return out;
  }
- private static String secs(int t){return t>=60?(t/60)+"분"+(t%60>0?" "+(t%60)+"초":""):t+"초";}
+ private static String secs(int t){return t>=60?(t/60)+"분"+(t%60>0?(t%60)+"초":""):t+"초";}
  /** The first target's areas on the quest's map: start, roaming (with the normal stay, when the data has it), rest. Returns the headline. */
  String monsterMarks(JSONObject q,List<DexMapView.Mark> marks)throws Exception {
   int loc=questLocation(q);if(loc==0)return null;
@@ -88,7 +88,7 @@ final class DexFieldGuide {
     String longest=null;int most=0;Map<Integer,Integer> stays=new TreeMap<>();
     for(int a:all){JSONArray t=stay==null?null:stay.optJSONArray(""+a);String time=t==null?"":secs(t.optInt(0));
      int color=starts.contains(a)?DexMapView.START:rests.contains(a)?DexMapView.REST:DexMapView.MOVE;
-     String role=starts.contains(a)?"① 시작":rests.contains(a)?"③ 휴식":"② 이동";
+     String role=starts.contains(a)?"①":rests.contains(a)?"③":"②";  // short: the headline says what ①②③ are
      marks.add(new DexMapView.Mark(""+a,color,time.isEmpty()?role:role+" "+time));
      if(t!=null)stays.put(a,t.optInt(0));}
     for(Map.Entry<Integer,Integer> e:stays.entrySet())if(e.getValue()>most){most=e.getValue();longest=""+e.getKey();}
@@ -152,6 +152,8 @@ final class DexFieldGuide {
     JSONArray specific=h.optJSONArray("specificStart");if(specific!=null&&specific.length()>0)out.append("\n특정 퀘스트 시작 ").append(areas(specific));
     out.append(h.has("source")?" (일본 MHXX)":" (MHGU 참고)");found=true;break;
    }
+   if(!found&&m.optBoolean("small")){Map<String,Integer> at=smallAreas(q,m.optInt("id"));  // the quest's own placement
+    if(!at.isEmpty()){StringBuilder w=new StringBuilder();for(Map.Entry<String,Integer> e:at.entrySet()){if(w.length()>0)w.append(" · ");w.append(e.getKey()).append("번 ").append(e.getValue()).append("마리");}out.append("\n이 퀘스트 배치: ").append(w);found=true;}}
    if(!found)out.append("\n구역 정보 미확인 · 퀘스트별 차이 가능");
    JSONArray meat=m.optJSONArray("hitzones");
    if(meat!=null&&meat.length()>0){ArrayList<JSONObject> list=new ArrayList<>();for(int j=0;j<meat.length();j++)list.add(meat.getJSONObject(j));

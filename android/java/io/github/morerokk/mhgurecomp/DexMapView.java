@@ -37,9 +37,9 @@ final class DexMapView extends View {
   byte[] png=Base64.decode(m.optString("png"),Base64.DEFAULT);Bitmap b=BitmapFactory.decodeByteArray(png,0,png.length);
   return b==null?null:new DexMapView(c,b,m.optJSONObject("areas"),marks);
  }
- // the lower screen is wide and short: the square map takes at most ~55% of its height, with the text beside it
+ // the lower screen is wide and short: the square map takes at most half of its height, with the text beside it
  @Override protected void onMeasure(int w,int h){int width=MeasureSpec.getSize(w),screen=getResources().getDisplayMetrics().heightPixels;
-  int side=Math.min(width,(int)(screen*0.55f));setMeasuredDimension(side,side*map.getHeight()/map.getWidth());}
+  int side=Math.min(width,(int)(screen*0.5f));setMeasuredDimension(side,side*map.getHeight()/map.getWidth());}
  @Override protected void onDraw(Canvas c){
   float s=getWidth()/(float)map.getWidth();
   c.drawBitmap(map,null,new RectF(0,0,getWidth(),getHeight()),pixels);c.drawRect(0,0,getWidth(),getHeight(),dim);

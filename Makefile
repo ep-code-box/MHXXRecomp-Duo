@@ -620,6 +620,6 @@ $(B)/licenses/AndroidVulkan.txt: third_party/volk/LICENSE.md third_party/adrenot
 	@mkdir -p $(dir $@)
 	@cat $^ > $@
 
-$(B)/licenses/MHGUFieldData.txt: third_party/mhgu-database/LICENSE.txt third_party/mhgu-database/SOURCE.txt third_party/mhxx-field/SOURCE.txt
+$(B)/licenses/MHGUFieldData.txt: third_party/mhgu-database/LICENSE.txt third_party/mhgu-database/SOURCE.txt
 	@mkdir -p $(dir $@)
 	@cat $^ > $@

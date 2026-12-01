@@ -282,8 +282,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             if(q==null){block("사냥 준비",shown==0?"퀘스트를 수주하면 이곳에 목표와 지역 정보가 표시돼요.\n아래 목록에서 퀘스트를 직접 골라 고정할 수도 있어요.":"이 퀘스트는 현재 도감에 없어요.\n퀘스트 번호: "+shown);return;}
             TextView title=text(badge(q)+q.optString("title"),23,questColor(q));title.setTypeface(null,Typeface.BOLD);content.addView(title);
             content.addView(text(q.optString("category")+"  "+rank(q)+"  ·  "+q.optString("stage")+"  ·  "+q.optInt("minutes")+"분",13,gold));
-            block("메인 목표",q.optString("goal"));
-            if(fieldGuide!=null)try{block("사냥 전 확인",fieldGuide.briefing(q,saveSnapshot,getContext().getSharedPreferences("mhxx-dex-farm",Context.MODE_PRIVATE).getString("items","[]")));}catch(Exception e){android.util.Log.w("MHXXDex","quest briefing",e);}
+            // the map first: it is what the lower screen is for during a hunt; the details follow
             if(fieldGuide!=null&&q.optInt("id")!=mapQuest){mapQuest=q.optInt("id");mapTracked=false;}
             if(fieldGuide!=null)try{
                 // one map for the quest's kind: delivery items, a small monster's spawns, or a large monster's areas
@@ -298,6 +297,8 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                     if(mapTracked)addMap(q,extraHead,extra);
                 }
             }catch(Exception e){android.util.Log.w("MHXXDex","quest map",e);}
+            block("메인 목표",q.optString("goal"));
+            if(fieldGuide!=null)try{block("사냥 전 확인",fieldGuide.briefing(q,saveSnapshot,getContext().getSharedPreferences("mhxx-dex-farm",Context.MODE_PRIVATE).getString("items","[]")));}catch(Exception e){android.util.Log.w("MHXXDex","quest briefing",e);}
             if(q.optInt("saveIndex",-1)>0&&saveSnapshot!=null)block("세이브 완료 기록",checked(q)?"완료한 퀘스트":"최근 저장에서는 미완료 · 실제 출현 여부와는 별개예요.");
             content.addView(button("몬스터 출현·이동 / 지역 채집 보기",new Runnable(){public void run(){section=4;render();builder.fieldContext(q.optInt("id"),true);}}),new LinearLayout.LayoutParams(-1,-2));
             String sub=q.optString("sub");if(!sub.equals("없음")&&!sub.equals("-"))block("서브 목표",sub);
