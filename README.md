@@ -18,6 +18,16 @@
 - **보상 상자**: A 한 번으로 끝까지 자동 수납, B·방향키로 중단 (원작의 "누르는 동안만"과 다릅니다).
 - **아래 화면 선택 목록 튕김 수정**, 듀오용 드라이버(turnip) 선택과 Vulkan 로더.
 
+**화면 예시** (아래 화면, 현재 퀘스트에 맞춰 자동으로 바뀝니다)
+
+| 대형 몬스터: ① 시작 → ② 이동 → ③ 휴식 + 머무는 시간 | 잡몹 토벌: 나오는 구역과 마릿수 |
+|---|---|
+| ![대형 몬스터 퀘스트](docs/images/duo/quest-large.png) | ![잡몹 토벌 퀘스트](docs/images/duo/quest-small.png) |
+| **납품: 채집 구역과 확률 (갈무리 소재면 그 잡몹 구역)** | **포인트 퀘스트: 가장 비싼 정산 아이템 구역** |
+| ![납품 퀘스트](docs/images/duo/quest-delivery.png) | ![포인트 퀘스트](docs/images/duo/quest-points.png) |
+
+<sub>앱의 그리기 규칙과 공개본 데이터로 만든 재현 이미지입니다. 지도 그림은 각자의 게임 파일에서 추출되며 저장소에는 들어 있지 않습니다.</sub>
+
 **자료와 제약**
 - 도감 자료는 각자 **자기 게임 파일, 한글패치, [MHGU 데이터베이스](third_party/mhgu-database/SOURCE.txt)(MIT)**로 만듭니다:
   `tools/build-companion-data.sh <romfs> <한글패치 romfs> <mhgu.db>`. 만든 JSON은 `.gitignore`로 빠지며 공유하지 마세요.
