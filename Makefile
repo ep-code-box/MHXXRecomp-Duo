@@ -25,7 +25,30 @@ CC       := clang
 CXX      := clang++
 # AVX2 + FMA (Haswell or newer); Android: the ABI's baseline (arm64-v8a: ARMv8.0, x86_64: SSE4.2)
 GENARCH  ?= $(if $(ANDROID),,-march=x86-64-v3)
-GENFLAGS := -O1 -fno-strict-aliasing -ffp-contract=off -fno-math-errno -Wno-return-type -Wno-unused-label \
+# Device presets for the Android build: the recompiled game code built for one handheld's CPU (make PLATFORM=android
+# DEVICE=duo ...). Each turns on only the instructions that CPU has; SVE stays off (the Duo's A720s have it, but its
+# Android does not enable it, so code using it would crash). With a preset the game code defaults to -O2.
+#   duo        Retroid Pocket Duo, Qualcomm Q-7790: Cortex-A720 + A520 (read from the device)
+#   duo-lite   Retroid Pocket Duo Lite, QCS6125: Cortex-A73 + A53
+#   thor       AYN Thor Base / Pro / Max (also thor-base, thor-pro, thor-max), Snapdragon 8 Gen 2: X3 + A715 + A710 + A510
+#   thor-lite  AYN Thor Lite, Snapdragon 865: Cortex-A77 + A55
+# Only duo has been run; if a preset's build crashes at start on its device, build without DEVICE (plain arm64).
+DEVICE_ARCH_duo       := -march=armv8.4-a+fp16+i8mm+bf16 -mtune=cortex-a720
+DEVICE_ARCH_duo-lite  := -march=armv8-a+crc -mtune=cortex-a73
+DEVICE_ARCH_thor      := -march=armv8.4-a+fp16+i8mm+bf16 -mtune=cortex-a715
+DEVICE_ARCH_thor-base := $(DEVICE_ARCH_thor)
+DEVICE_ARCH_thor-pro  := $(DEVICE_ARCH_thor)
+DEVICE_ARCH_thor-max  := $(DEVICE_ARCH_thor)
+DEVICE_ARCH_thor-lite := -march=armv8.2-a+fp16+dotprod+rcpc -mtune=cortex-a77
+ifneq ($(DEVICE),)
+ifeq ($(origin DEVICE_ARCH_$(DEVICE)),undefined)
+$(error unknown DEVICE=$(DEVICE): use duo, duo-lite, thor (thor-base, thor-pro, thor-max) or thor-lite)
+endif
+GENARCH := $(DEVICE_ARCH_$(DEVICE))
+endif
+# GENOPT: the recompiled game code's optimisation level (upstream -O1: shortest build; -O2 / -O3 faster code, longer build)
+GENOPT   ?= $(if $(DEVICE),-O2,-O1)
+GENFLAGS := $(GENOPT) -fno-strict-aliasing -ffp-contract=off -fno-math-errno -Wno-return-type -Wno-unused-label \
             -Wno-parentheses-equality -Wno-unused-value -fvisibility=hidden -Iruntime $(GENARCH)
 
 GEN_SRC  := $(wildcard $(GEN)/main/*.c) $(wildcard $(GEN)/sdk/*.c)

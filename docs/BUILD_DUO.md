@@ -119,10 +119,21 @@ tools/build-companion-data.sh game/romfs 패치_romfs_경로 mhgu.db
 
 ### 4-4. 앱 만들기
 ```bash
-make PLATFORM=android ABI=arm64-v8a VERSION=0.11.1-duo.1 NET_VERSION=0.11.1 -j8
+make PLATFORM=android ABI=arm64-v8a DEVICE=duo -j8
 ```
 처음에는 꽤 걸려요. 마지막 줄에 `apk: build-android/mhgurecomp.apk` 가 나오면 완성입니다.
 
+- `DEVICE`: **내 기기에 맞춘 최적화**예요. 기기의 CPU가 아는 명령어만 써서 게임 코드를 더 빠르게 만들어요.
+
+  | 기기 | `DEVICE=` |
+  |---|---|
+  | 레트로이드 포켓 듀오 | `duo` (실기 확인) |
+  | 레트로이드 포켓 듀오 라이트 | `duo-lite` |
+  | AYN Thor 베이스 / 프로 / 맥스 | `thor` (`thor-base`, `thor-pro`, `thor-max`도 같음) |
+  | AYN Thor 라이트 | `thor-lite` |
+  | 그 밖의 기기, 또는 위 설정으로 켜자마자 꺼질 때 | `DEVICE=` 빼고 빌드 |
+
+  듀오 외에는 실기에서 돌려 보지 못했어요. 결과를 [Issues](https://github.com/ep-code-box/MHXXRecomp-Duo/issues)로 알려 주세요.
 - `VERSION`: 화면에 보이는 버전. 포크라는 걸 알 수 있게 `-duo`가 붙어요. 빼고 `make`만 해도 기본값이 `0.11.1-duo`예요.
 - `NET_VERSION`: 멀티 상대(PC 등)와 **똑같아야** 하는 원작 버전. 빼도 기본값이 `0.11.1`이에요.
 

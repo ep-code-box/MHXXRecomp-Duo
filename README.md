@@ -40,10 +40,10 @@
 
 ```bash
 tools/build-companion-data.sh game/romfs <한글패치 romfs> <mhgu.db>
-make PLATFORM=android ABI=arm64-v8a VERSION=0.11.1-duo.1 NET_VERSION=0.11.1
+make PLATFORM=android ABI=arm64-v8a DEVICE=duo   # 기기별: duo, duo-lite, thor(베이스/프로/맥스), thor-lite
 ```
 
-`VERSION`은 화면에 보이는 포크 버전, `NET_VERSION`은 멀티 상대와 맞춰야 하는 원작 버전입니다.
+`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)입니다. 버전은 기본값이 `0.11.1-duo`, 멀티 버전은 `0.11.1`이에요.
 
 ---
 
