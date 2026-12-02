@@ -65,6 +65,21 @@ static struct { uint64_t key; int page; } pages[MAX_PAGES];
 static int npages;
 static int state = -1;  // -1 not looked at, 0 not the patch's font (or off), 1 ready
 
+// A host file, whole (NULL if it can't be read). stdio, not SDL_IOFromFile: on Android SDL reads a relative path
+// from the APK's assets, and the romfs' paths are relative to the app's folder (mods/<mod>/...), so the Korean
+// patch's resident.arc was never found there and typed Hangul went in as ? (no patch codes).
+static uint8_t *read_host_file(const char *path, long *size) {
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (!f) return NULL;
+    uint8_t *buf = NULL;
+    long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (n > 12 && fseek(f, 0, SEEK_SET) == 0 && (buf = malloc((size_t)n)) && fread(buf, 1, (size_t)n, f) != (size_t)n)
+        free(buf), buf = NULL;
+    fclose(f);
+    if (buf) *size = n;
+    return buf;
+}
+
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
 // an archive member, decompressed (free it), or NULL
@@ -162,12 +177,9 @@ static bool page_key(const uint8_t *t, uint32_t n, uint64_t *key) {
 static void look(void) {
     state = 0;
     if (g_config.korean_font != KOREAN_FONT_PAPERLOGY) return;
-    const char *path = romfs_host_path("nativeNX/arc/resident.arc");
-    SDL_IOStream *io = path ? SDL_IOFromFile(path, "rb") : NULL;
-    Sint64 n = io ? SDL_GetIOSize(io) : -1;
-    uint8_t *arc = n > 12 ? malloc((size_t)n) : NULL;
-    bool ok = arc && SDL_ReadIO(io, arc, (size_t)n) == (size_t)n;
-    if (io) SDL_CloseIO(io);
+    long n = 0;
+    uint8_t *arc = read_host_file(romfs_host_path("nativeNX/arc/resident.arc"), &n);
+    bool ok = arc != NULL;
     uint32_t gn = 0;
     uint8_t *gfd = ok ? member(arc, (long)n, "GUI\\02_common\\font\\font_festa", ARC_GFD, &gn) : NULL;
     if (!gfd || !read_boxes(gfd, gn)) {
@@ -289,12 +301,9 @@ static bool enc_ready(void) {
     static SDL_SpinLock lock;
     SDL_LockSpinlock(&lock);
     if (!(st = SDL_GetAtomicInt(&enc_state))) {
-        const char *path = romfs_host_path("nativeNX/arc/resident.arc");
-        SDL_IOStream *io = path ? SDL_IOFromFile(path, "rb") : NULL;
-        Sint64 n = io ? SDL_GetIOSize(io) : -1;
-        uint8_t *arc = n > 12 ? malloc((size_t)n) : NULL;
-        bool ok = arc && SDL_ReadIO(io, arc, (size_t)n) == (size_t)n;
-        if (io) SDL_CloseIO(io);
+        long n = 0;
+        uint8_t *arc = read_host_file(romfs_host_path("nativeNX/arc/resident.arc"), &n);
+        bool ok = arc != NULL;
         uint32_t gn = 0;
         uint8_t *gfd = ok ? member(arc, (long)n, "GUI\\02_common\\font\\font_festa", ARC_GFD, &gn) : NULL;
         static Box tmp[GLYPHS];
