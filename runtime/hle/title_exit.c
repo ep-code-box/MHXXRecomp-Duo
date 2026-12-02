@@ -25,6 +25,7 @@ static void title_update(Cpu *c) {
         last = state;
     }
     bool main_menu = valid && (state == STATE_MAIN_MENU || state == STATE_MENU_IN);
+    if (valid) { void saveedit_title_seen(uint8_t); saveedit_title_seen(state); }  // (services/saveedit.c)
     fnhook_call_original(c, FN_TITLE_UPDATE);
 
     int32_t sticks[4];

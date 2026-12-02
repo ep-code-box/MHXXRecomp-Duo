@@ -36,7 +36,29 @@ final class DexBuilder extends WebView {
         setWebViewClient(new WebViewClient(){@Override public void onPageFinished(WebView v,String url){new Bridge().refresh();dispatchFieldContext();}});
         showNameStatus("게임의 패치 이름표를 불러오는 중이에요…",false);
         loadPatchedBuilder(0);
+        ui.postDelayed(inbox,2000);
     }
+    // The port's settings menu (its build simulator, runtime/simbuilder.cpp) reads the gear data, names as shown here,
+    // from the app's files folder, and leaves the wishes it makes in dex_wish_inbox.json for this page to take.
+    private void writePortData(String json){
+        try{File dir=getContext().getExternalFilesDir(null);if(dir==null)return;File tmp=new File(dir,"dex_equipment.json.new");
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(tmp)){out.write(json.getBytes("UTF-8"));}
+            if(!tmp.renameTo(new File(dir,"dex_equipment.json")))tmp.delete();
+        }catch(Exception e){android.util.Log.w("MHXXDex","gear data for the port menu not written",e);}
+    }
+    private final Runnable inbox=new Runnable(){public void run(){
+        if(stopped)return;ui.postDelayed(this,2000);
+        final File dir=getContext().getExternalFilesDir(null);final File f=dir==null?null:new File(dir,"dex_wish_inbox.json");
+        if(f==null||!f.isFile())return;
+        evaluateJavascript("typeof window.addPortWishes==='function'",new android.webkit.ValueCallback<String>(){public void onReceiveValue(String ready){
+            if(stopped||!"true".equals(ready)||!f.isFile())return;
+            try(InputStream in=new java.io.FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);f.delete();
+                String text=out.toString("UTF-8");new org.json.JSONArray(text);  // (only a list of wishes goes into the page)
+                evaluateJavascript("window.addPortWishes("+safe(text)+");",null);
+            }catch(Exception e){android.util.Log.w("MHXXDex","wishes from the port menu not read",e);f.delete();}
+        }});
+    }};
     private boolean loadingNames;
     private void showNameStatus(String text,boolean retry){
         String html="<html><body style='background:#10171d;color:#eee;font:24px sans-serif;padding:24px'>"+text+
@@ -48,6 +70,7 @@ final class DexBuilder extends WebView {
         new Thread(new Runnable(){public void run(){
             try {
                 JSONObject equipment=DexNames.apply(new JSONObject(resource("dex_equipment")));
+                writePortData(equipment.toString());
                 final String html=resource("dex_builder").replace("/*EQUIPMENT*/null",safe(equipment.toString())).replace("/*QUESTS*/null",safe(resource("dex_quests"))).replace("/*FIELD*/null",safe(resource("dex_field"))).replace("/*MAPS*/null",optionalResource("dex_maps")).replace("/*FIELD_CORE*/",resource("dex_field_core")).replace("/*CORE*/",resource("dex_builder_core"));
                 ui.post(new Runnable(){public void run(){loadingNames=false;if(!stopped)loadDataWithBaseURL("https://mhxx-dex.local/",html,"text/html","UTF-8",null);}});
             } catch(final Exception | UnsatisfiedLinkError unavailable){

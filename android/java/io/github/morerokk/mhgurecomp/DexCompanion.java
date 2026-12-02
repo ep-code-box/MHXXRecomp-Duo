@@ -146,8 +146,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             tabs.addView(button("현재", new Runnable(){public void run(){section=0;browsing=false;if(!pinned&&live!=0)shown=live;render();}}),new LinearLayout.LayoutParams(0,-2,1));
             tabs.addView(button("키퀘 진행", new Runnable(){public void run(){section=1;JSONObject q=index.get(live);if(q!=null){int g=q.optInt("group");if(g>=1&&g<=23)progressGroup=g;else if(g>=25&&g<=46)progressGroup=g-23;}render();}}),new LinearLayout.LayoutParams(0,-2,1));
             tabs.addView(button("퀘스트", new Runnable(){public void run(){section=2;browsing=true;page=0;render();}}),new LinearLayout.LayoutParams(0,-2,1));
-            tabs.addView(button("무기·빌드", new Runnable(){public void run(){section=3;selectedBuild=-1;render();}}),new LinearLayout.LayoutParams(0,-2,1));
-            tabs.addView(button("내 빌드",new Runnable(){public void run(){section=4;render();}}),new LinearLayout.LayoutParams(0,-2,1));
+            tabs.addView(button("찜",new Runnable(){public void run(){section=4;render();}}),new LinearLayout.LayoutParams(0,-2,1));
             root.addView(tabs);
             filters=row(); root.addView(filters);
             scroll = new ScrollView(getContext()); content=column(); scroll.addView(content); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));

@@ -11,6 +11,8 @@
 #include "net/net.h"
 #include "game/addr.h"
 #include "voice.h"
+#include "services/saveedit.h"
+#include "simbuilder.h"
 #include "imgui_internal.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -22,6 +24,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <strings.h>
@@ -174,9 +178,9 @@ const Theme &theme() {
 ImVec4 vec(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 // The Mods tab: the mods folder's state (modorder.h), which is saved with the rest of the settings
 #ifdef __ANDROID__
-constexpr int PAGES = 9, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, ANDROID_PAGE = 8;  // (Android: the tab for its own settings)
+constexpr int PAGES = 11, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, ANDROID_PAGE = 8, SIM_PAGE = 9, TOOLS_PAGE = 10;  // (Android: the tab for its own settings)
 #else
-constexpr int PAGES = 8, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7;
+constexpr int PAGES = 10, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, SIM_PAGE = 8, TOOLS_PAGE = 9;
 #endif
 struct ScanResult {
     std::vector<std::string> names;  // (the order ModConflict's indexes are in)
@@ -1214,6 +1218,325 @@ void mods_rows(std::vector<Row> &r) {
         !same_mods(order, mods.draft));
     action(r, "mods.rescan", tr("Rescan mods"), []() { rescan_mods(); });
 }
+// The Save tools tab (services/saveedit.c): Palicoes and charms into the save, on the title screen only
+struct CharmDraft {
+    int src = 3, first = 0, v1 = 1, second = -1, v2 = 1, slots = 0;
+} charm;
+std::string tool_message;
+std::vector<int> skill_values(const SaveEditSkill &k) {
+    std::vector<int> v;
+    for (int i = k.hi; i >= k.lo; --i)
+        if (i) v.push_back(i);
+    return v;
+}
+void tool_rows(std::vector<Row> &r) {
+    bool ready = saveedit_ready(), title = saveedit_at_title();
+    if (!ready) {
+        action(r, "tools.none", tr("The game's tables could not be read"), []() {});
+        return;
+    }
+    if (!title)
+        action(r, "tools.title", tr("Go back to the title screen (before choosing a save) to use these"), []() {});
+    if (!tool_message.empty()) action(r, "tools.message", tool_message, []() {});
+    header(r, "tools.palico", tr("Distribution Palicoes"));
+    int have = title ? saveedit_dlc_palicos_present() : -1;
+    action(r, "tools.dlc", tr(have > 0 ? "DLC Palicoes are already in the save" : "Add DLC1-DLC5 Palicoes (skills a normal Palico can't learn)"),
+           []() {
+               char msg[512];
+               saveedit_add_dlc_palicos(msg, sizeof msg);
+               tool_message = msg;
+           },
+           title && have == 0);
+    r.back().help = tr("Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.");
+    header(r, "tools.charm", tr("Charm (only ones the game can make)"));
+    CharmDraft &c = charm;
+    const SaveEditSkill *one = nullptr, *two = nullptr;
+    int n1 = saveedit_skills(c.src, 0, &one), n2 = saveedit_skills(c.src, 1, &two);
+    if (n1 <= 0) return;
+    c.first = std::clamp(c.first, 0, n1 - 1);
+    if (!saveedit_second_chance(c.src) || n2 <= 0 || c.second >= n2 || (c.second >= 0 && two[c.second].tree == one[c.first].tree))
+        c.second = -1;
+    auto v1s = skill_values(one[c.first]);
+    if (std::find(v1s.begin(), v1s.end(), c.v1) == v1s.end()) c.v1 = v1s.front();
+    std::vector<int> v2s;
+    if (c.second >= 0) {
+        v2s = skill_values(two[c.second]);
+        if (std::find(v2s.begin(), v2s.end(), c.v2) == v2s.end()) c.v2 = v2s.front();
+    }
+    int kinds[4];
+    int mask = saveedit_charm_slots(c.src, c.first, c.v1, c.second, c.v2, kinds);
+    std::vector<int> slot_list;
+    for (int n = 0; n < 4; n++)
+        if (mask >> n & 1) slot_list.push_back(n);
+    if (!(mask >> c.slots & 1) && !slot_list.empty()) c.slots = slot_list.back();
+    std::vector<std::string> names;
+    for (int k = 0; k < 4; k++) names.push_back(saveedit_source_name(k));
+    add_choice(r, "charm.src", "Appraised from", c.src, names, [](int v) { charm.src = v; });
+    names.clear();
+    for (int i = 0; i < n1; i++) names.push_back(saveedit_tree_name(one[i].tree));
+    add_choice(r, "charm.first", "Skill 1", c.first, names, [](int v) { charm.first = v; });
+    names.clear();
+    for (int v : v1s) names.push_back(fmt("%+d", v));
+    int at = (int)(std::find(v1s.begin(), v1s.end(), c.v1) - v1s.begin());
+    add_choice(r, "charm.v1", "Points", at, names, [v1s](int i) { charm.v1 = v1s[i]; });
+    if (saveedit_second_chance(c.src) && n2 > 0) {
+        std::vector<int> ids{-1};
+        names = {tr("None")};
+        for (int i = 0; i < n2; i++)
+            if (two[i].tree != one[c.first].tree) ids.push_back(i), names.push_back(saveedit_tree_name(two[i].tree));
+        at = (int)(std::find(ids.begin(), ids.end(), c.second) - ids.begin());
+        add_choice(r, "charm.second", "Skill 2", at, names, [ids](int i) { charm.second = ids[i]; });
+        if (c.second >= 0) {
+            names.clear();
+            for (int v : v2s) names.push_back(fmt("%+d", v));
+            at = (int)(std::find(v2s.begin(), v2s.end(), c.v2) - v2s.begin());
+            add_choice(r, "charm.v2", "Points", at, names, [v2s](int i) { charm.v2 = v2s[i]; });
+        }
+    }
+    names.clear();
+    for (int n : slot_list) names.push_back(std::to_string(n));
+    at = (int)(std::find(slot_list.begin(), slot_list.end(), c.slots) - slot_list.begin());
+    if (!slot_list.empty())
+        add_choice(r, "charm.slots", "Slots", at, names, [slot_list](int i) { charm.slots = slot_list[i]; });
+    std::string what = slot_list.empty() ? "" : saveedit_kind_name(kinds[c.slots]);
+    action(r, "charm.add", fmt("Put %s in the item box", what.c_str()),
+           []() {
+               char msg[512];
+               saveedit_add_charm(charm.src, charm.first, charm.v1, charm.second, charm.v2, charm.slots, msg, sizeof msg);
+               tool_message = msg;
+           },
+           title && !slot_list.empty());
+    r.back().help = tr("Only choices the game's own charm appraisal can produce are offered (its tables and its slot odds). The save is backed up first.");
+}
+// The Build simulator tab (simbuilder.cpp): the skills wanted -> armor, decorations, a charm; the result goes to
+// the lower screen's wishlist, its decorations too, and its charm (one the game can make) to the Save tools tab
+const std::vector<std::pair<int, const char *>> SIM_CLASSES = {{0, "대검"}, {7, "태도"}, {1, "한손검"}, {11, "쌍검"}, {2, "해머"},
+    {12, "수렵피리"}, {3, "랜스"}, {9, "건랜스"}, {8, "슬래시액스"}, {14, "차지액스"}, {13, "조충곤"}, {6, "라이트보우건"},
+    {4, "헤비보우건"}, {10, "활"}};
+struct SimUi {
+    bool tried = false;
+    int cls = -1, range = 0, selected = 0;  // range: 0 what the save's progress can make, 1 everything
+    std::vector<sim::Target> targets;
+    std::string error, message;
+    std::set<std::string> done;  // (results already put in the game: not twice)
+} sim_ui;
+void info(std::vector<Row> &r, const std::string &id, const std::string &title, const std::string &value) {
+    Row x;
+    x.id = id;
+    x.title = title;
+    x.value = value;
+    r.push_back(std::move(x));
+}
+// The skills as players say them: the activated skill's name (약점 특효), its tree (통격) and points after it;
+// the usual ones first
+const char *SIM_COMMON[] = {"공격", "달인", "통격", "회심 강화", "장인", "연마사", "차지 단축", "청각보호", "풍압", "내진",
+    "회피 성능", "회피 거리", "체술", "기력 회복", "가드 성능", "가드 강화", "버섯식사", "내서", "내한", "한랭 적응", "염열 적응",
+    "장전 속도", "속사", "통상탄 강화", "관통탄 강화", "산탄 강화", "반동", "속성 회심", "체력", "회복 속도", "기척"};
+struct SimPick { int tree, at; std::string label; };
+// What players usually start from for each weapon (tree, points): filled in when the weapon changes, to edit
+const std::map<int, std::vector<sim::Target>> SIM_RECOMMENDED = {
+    {0, {{40, 10}, {18, 10}, {71, 10}, {75, 10}, {77, 10}}},   // 대검: 발도술【기】 공격 약특 초회심 집중
+    {7, {{35, 10}, {71, 10}, {70, 15}, {75, 10}, {18, 10}}},   // 태도
+    {1, {{35, 10}, {71, 10}, {70, 15}, {75, 10}, {18, 10}}},   // 한손검
+    {11, {{35, 10}, {71, 10}, {70, 15}, {75, 10}, {82, 10}}},  // 쌍검
+    {2, {{87, 10}, {35, 10}, {71, 10}, {70, 15}, {77, 10}}},   // 해머
+    {12, {{89, 10}, {35, 10}, {71, 10}, {75, 10}, {70, 10}}},  // 수렵피리
+    {3, {{85, 15}, {86, 10}, {35, 10}, {18, 15}}},             // 랜스
+    {9, {{90, 10}, {85, 10}, {35, 10}, {18, 10}}},             // 건랜스
+    {8, {{35, 10}, {71, 10}, {70, 15}, {75, 10}, {18, 10}}},   // 슬래시액스
+    {14, {{85, 15}, {35, 15}, {90, 10}, {18, 15}}},            // 차지액스
+    {13, {{35, 10}, {71, 10}, {70, 15}, {75, 10}, {18, 10}}},  // 조충곤
+    {6, {{48, 10}, {71, 10}, {70, 15}, {75, 10}, {45, 10}}},   // 라이트보우건
+    {4, {{49, 10}, {71, 10}, {70, 15}, {46, 10}, {75, 10}}},   // 헤비보우건
+    {10, {{48, 10}, {71, 10}, {70, 15}, {75, 10}, {77, 10}}},  // 활
+};
+void sim_recommend(int cls) {
+    auto it = SIM_RECOMMENDED.find(cls);
+    sim_ui.targets = it == SIM_RECOMMENDED.end() ? std::vector<sim::Target>{} : it->second;
+    sim_ui.selected = 0;
+}
+const std::vector<SimPick> &sim_picks() {
+    static std::vector<SimPick> list;
+    if (!list.empty()) return list;
+    std::vector<SimPick> common, rest;
+    for (auto &k : sim::skills()) {
+        if (k.id <= 0) continue;
+        std::set<std::string> seen;
+        bool is_common = false;
+        for (const char *c : SIM_COMMON) is_common |= k.name == c;
+        std::vector<sim::Tier> tiers = k.tiers;
+        std::sort(tiers.begin(), tiers.end(), [](auto &a, auto &b) { return a.at < b.at; });
+        for (auto &t : tiers) {
+            if (t.at <= 0 || !seen.insert(t.name).second) continue;
+            std::string label = t.name + (t.name == k.name ? "" : " · " + k.name) + " " + std::to_string(t.at);
+            (is_common ? common : rest).push_back({k.id, t.at, label});
+        }
+    }
+    auto order = [](const std::string &n) {
+        for (size_t i = 0; i < sizeof SIM_COMMON / sizeof *SIM_COMMON; i++)
+            if (n == SIM_COMMON[i]) return (int)i;
+        return 999;
+    };
+    std::stable_sort(common.begin(), common.end(), [&](const SimPick &a, const SimPick &b) {
+        return order(sim::skill(a.tree)->name) < order(sim::skill(b.tree)->name);
+    });
+    std::sort(rest.begin(), rest.end(), [](const SimPick &a, const SimPick &b) { return a.label < b.label; });
+    for (auto &x : common) x.label = "★ " + x.label;
+    list = common;
+    list.insert(list.end(), rest.begin(), rest.end());
+    return list;
+}
+std::string tier_name(const sim::Skill &k, int at) {
+    for (auto &t : k.tiers)
+        if (t.at == at) return t.name + " (" + std::to_string(at) + ")";
+    return std::to_string(at);
+}
+void sim_rows(std::vector<Row> &r) {
+    SimUi &u = sim_ui;
+    if (!sim::loaded() && !u.tried) {
+        u.tried = true;
+        if (!sim::load(u.error)) {}
+        else u.error.clear();
+    }
+    if (!sim::loaded()) {
+        action(r, "sim.error", u.error.empty() ? "장비 데이터를 불러오지 못했어요" : u.error, []() {});
+        action(r, "sim.retry", "다시 불러오기", []() { sim_ui.tried = false; });
+        return;
+    }
+    if (u.cls < 0) {
+        u.cls = sim::save_class() >= 0 ? sim::save_class() : 0;
+        sim_recommend(u.cls);
+    }
+    if (!u.message.empty()) action(r, "sim.message", u.message, []() {});
+    std::vector<std::string> names;
+    int at = 0;
+    for (size_t i = 0; i < SIM_CLASSES.size(); i++) {
+        names.push_back(SIM_CLASSES[i].second);
+        if (SIM_CLASSES[i].first == u.cls) at = (int)i;
+    }
+    add_choice(r, "sim.cls", "무기 종류", at, names, [](int v) {
+        sim_ui.cls = SIM_CLASSES[v].first;
+        sim_recommend(sim_ui.cls);
+    });
+    r.back().help = "무기를 바꾸면 그 무기의 추천 스킬로 목표가 채워져요. 아래에서 빼거나 바꾸세요.";
+    int pv = sim::progress_village(), ph = sim::progress_hub();
+    auto hub_star = [](int h) { return h <= 7 ? std::to_string(h) + "★" : "G" + std::to_string(h - 7) + "★"; };
+    add_choice(r, "sim.range", "장비", u.range,
+               {pv ? "지금 만들 수 있는 것 (마을 " + std::to_string(pv) + "★ · 집회소 " + hub_star(std::max(1, ph)) + ")" : "지금 만들 수 있는 것", "전체 (G급까지)"},
+               [](int v) { sim_ui.range = v; });
+    header(r, "sim.targets", "목표 스킬");
+    for (size_t i = 0; i < u.targets.size(); i++) {
+        const sim::Skill *k = sim::skill(u.targets[i].tree);
+        if (!k) continue;
+        std::vector<int> ats;
+        std::vector<std::string> tn;
+        int cur = 0;
+        for (auto &t : k->tiers)
+            if (t.at > 0 && std::find(ats.begin(), ats.end(), t.at) == ats.end()) {
+                if (t.at == u.targets[i].at) cur = (int)ats.size();
+                ats.push_back(t.at), tn.push_back(tier_name(*k, t.at));
+            }
+        tn.push_back("목표에서 빼기");
+        std::string shown = k->name;
+        for (auto &t : k->tiers)
+            if (t.at == u.targets[i].at) shown = t.name == k->name ? k->name : t.name + " (" + k->name + ")";
+        add_choice(r, ("sim.t." + std::to_string(k->id)).c_str(), shown.c_str(), cur, tn, [i, ats](int v) {
+            if (v >= (int)ats.size()) sim_ui.targets.erase(sim_ui.targets.begin() + i);
+            else sim_ui.targets[i].at = ats[v];
+        });
+        r.back().title = shown;
+    }
+    names = {"고르기 (★ 자주 쓰는 스킬)"};
+    std::vector<SimPick> picks{{0, 0, ""}};
+    for (auto &x : sim_picks()) {
+        bool have = false;
+        for (auto &t : u.targets) have |= t.tree == x.tree;
+        if (!have) names.push_back(x.label), picks.push_back(x);
+    }
+    if (u.targets.size() < 8)
+        add_choice(r, "sim.add", "목표 스킬 추가", 0, names, [picks](int v) {
+            if (v <= 0) return;
+            sim_ui.targets.push_back({picks[v].tree, picks[v].at});
+        });
+    bool busy = sim::searching();
+    action(r, "sim.search", busy ? "찾는 중…" : "조합 찾기", []() {
+        std::string e;
+        sim::load(e);  // (the save again: what the game saved since)
+        sim::Options o;
+        o.cls = sim_ui.cls;
+        int pv = sim::progress_village(), ph = sim::progress_hub();
+        o.rarity = 10;
+        if (sim_ui.range == 0 && pv) o.village = pv, o.hub = std::max(1, ph);
+        o.suggest_charm = true;
+        o.targets = sim_ui.targets;
+        sim_ui.selected = 0;
+        sim_ui.message.clear();
+        sim::search(o);
+    }, !busy && !u.targets.empty());
+    std::string st = sim::status();
+    auto res = sim::results();
+    if (!st.empty()) header(r, "sim.status", st);
+    for (size_t i = 0; i < res.size(); i++) {
+        const sim::Result &x = res[i];
+        std::string t = (i == (size_t)u.selected ? "▶ " : "") + std::string("후보 ") + std::to_string(i + 1);
+        std::string v = (x.missing ? "부족 " + std::to_string(x.missing) + "점" : "목표 달성") + " · 새 방어구 " + std::to_string(x.new_armor) +
+                        (x.build.charm.src >= 0 ? " · 호석 추가" : "");
+        Row row;
+        row.id = "sim.r." + std::to_string(i);
+        row.title = t;
+        row.value = v;
+        row.activate = [i]() { sim_ui.selected = (int)i; };
+        r.push_back(std::move(row));
+    }
+    if (res.empty() || u.selected >= (int)res.size()) return;
+    const sim::Result &x = res[u.selected];
+    const sim::Build &b = x.build;
+    header(r, "sim.detail", "후보 " + std::to_string(u.selected + 1) + " 자세히");
+    const sim::Weapon *w = b.weapon_cls >= 0 ? sim::weapon(b.weapon_cls, b.weapon_id) : nullptr;
+    info(r, "sim.d.w", "무기", w ? w->name + " (장착 중)" : "없음 (다른 무기 종류: 슬롯 0으로 계산)");
+    const char *parts[] = {"머리", "몸통", "팔", "허리", "다리"};
+    for (int j = 0; j < 5; j++) {
+        const sim::Armor *a = sim::armor(j + 1, b.armor[j]);
+        std::string when;
+        if (a && !sim::owns_armor(j + 1, a->id)) {
+            when = sim::unlock_text(sim::armor_key(j + 1, a->id), sim::progress_village(), std::max(1, sim::progress_hub()));
+            if (!when.empty()) when = " (" + when + ")";
+        }
+        info(r, "sim.d.a" + std::to_string(j), parts[j], a ? a->name + (sim::owns_armor(j + 1, a->id) ? " · 보유" : " · 새로 만들기" + when) : "없음");
+    }
+    info(r, "sim.d.c", "호석", !b.has_charm ? "없음" : sim::charm_text(b.charm) + (b.charm.src >= 0 ? " · " + std::string(saveedit_kind_name(b.charm.kind)) + " (등록하면 장비 상자에 바로)" : b.charm.owned ? " · 상자에 있음" : " · 장착 중"));
+    std::map<int, int> used;
+    for (auto &d : b.decos)
+        for (int id : d) used[id]++;
+    std::string decos;
+    for (auto &[id, n] : used) {
+        const sim::Deco *d = sim::deco(id);
+        decos += (decos.empty() ? "" : ", ") + (d ? d->name : std::to_string(id)) + " ×" + std::to_string(n);
+    }
+    info(r, "sim.d.d", "장식주", decos.empty() ? "없음" : decos);
+    std::string good, bad;
+    for (auto &a : x.active) (a.bad ? bad : good) += ((a.bad ? bad : good).empty() ? "" : ", ") + a.name;
+    info(r, "sim.d.s", "발동 스킬", good.empty() ? "없음" : good);
+    header(r, "sim.act", "등록");
+    action(r, "sim.wish", "찜하기 등록 (하단 찜 목록)", [x]() { sim::wish_build(x, sim_ui.message); });
+    bool in_game = saveedit_in_game();
+    std::string key = std::to_string(u.selected) + sim::status();
+    bool decos_done = u.done.count("d" + key) > 0, charm_done = u.done.count("c" + key) > 0;
+    action(r, "sim.decos", decos_done ? "장식주를 넣었어요" : "필요 장식주 등록 (아이템 상자에 바로)", [x, key]() {
+        std::vector<int> ids, counts;
+        for (auto &[id, n] : x.decos_needed) ids.push_back(id), counts.push_back(n - sim::deco_available(id));
+        char msg[512];
+        if (saveedit_live_add_items(ids.data(), counts.data(), (int)ids.size(), msg, sizeof msg)) sim_ui.done.insert("d" + key);
+        sim_ui.message = msg;
+    }, in_game && !decos_done && !x.decos_needed.empty());
+    action(r, "sim.charmreg", charm_done ? "호석을 만들었어요" : "필요 호석 등록 (장비 상자에 바로)", [x, key]() {
+        const sim::Charm &c = x.build.charm;
+        char msg[512];
+        if (saveedit_live_add_charm(c.src, c.first, c.v1, c.second, c.v2, c.slots, msg, sizeof msg)) sim_ui.done.insert("c" + key);
+        sim_ui.message = msg;
+    }, in_game && !charm_done && x.build.charm.src >= 0);
+    if (!in_game) info(r, "sim.ingame", "호석·장식주 넣기", "게임에 들어간 뒤(마을에서) 할 수 있어요");
+}
 std::vector<Row> main_rows() {
     std::vector<Row> r;
     Config &c = s.draft;
@@ -1569,6 +1892,12 @@ std::vector<Row> main_rows() {
     case CHEATS_PAGE:
         cheat_rows(r);
         break;
+    case TOOLS_PAGE:
+        tool_rows(r);
+        break;
+    case SIM_PAGE:
+        sim_rows(r);
+        break;
     case APP_PAGE:
         header(r, "look.header", tr("Appearance"));
         add_choice(r, "language", "Language", c.language, {"English", "Español", "한국어"},
@@ -1672,8 +2001,10 @@ std::vector<Row> main_rows() {
             push(View::Exit, "dialog.cancel");
         });
     }
-    action(r, "save", tr("Save"), []() { s.command = Command::Save; }, dirty());
-    action(r, "reset", tr("Reset this tab"), []() { push(View::Reset, "dialog.cancel"); });
+    if (s.page != TOOLS_PAGE && s.page != SIM_PAGE) {  // (the simulator and the save tools: no settings there)
+        action(r, "save", tr("Save"), []() { s.command = Command::Save; }, dirty());
+        action(r, "reset", tr("Reset this tab"), []() { push(View::Reset, "dialog.cancel"); });
+    }
     if (launcher_mode) {  // (only the rows that take effect at the next start; on Mods all of them; their headers)
         std::vector<Row> kept;
         for (size_t i = 0; i < r.size(); i++) {
@@ -1739,7 +2070,7 @@ const std::vector<int> &shown_pages() {
     int was = s.page;
     for (int p = 0; p < PAGES; p++) {
         if (!launcher_mode) { pages.push_back(p); continue; }
-        if (p == CHEATS_PAGE) continue;
+        if (p == CHEATS_PAGE || p == SIM_PAGE || p == TOOLS_PAGE) continue;
         s.page = p;
         for (const Row &row : main_rows())
             if (!row.header && row.id != "save") { pages.push_back(p); break; }
@@ -2467,6 +2798,7 @@ void settings_panel(bool *open) {
 #ifdef __ANDROID__
                                , "Android"
 #endif
+                               , "Build simulator", "Save tools"
         };
         float avail = ImGui::GetContentRegionAvail().x;
         float fw = ImGui::GetFontSize();

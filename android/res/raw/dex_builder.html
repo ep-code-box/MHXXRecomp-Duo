@@ -2,8 +2,9 @@
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#10171d;color:#edf2ef;font:15px sans-serif}button,select{font:inherit;color:inherit;background:#24333d;border:1px solid #40505a;border-radius:8px;padding:10px;min-height:42px}button{cursor:pointer}button:disabled{opacity:.5}.gold{color:#f0c668}.muted{color:#a9b5ba;font-size:12px}.bad{color:#ff9690}.good{color:#a3d5a4}.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.fixed{position:sticky;top:0;background:#10171d;padding:8px;z-index:2;border-bottom:1px solid #34444b}.card{background:#1d2830;border-radius:10px;padding:12px;margin:9px 8px}h2{font-size:20px;margin:5px 0 10px}h3{font-size:16px;margin:6px 0 10px}.chip{padding:8px;font-size:13px;flex:initial}.selected{border:2px solid #f0c668;background:#3b3426}.line{padding:9px 0;border-bottom:1px solid #34434b}.small{font-size:12px}label{display:block;margin:8px 0}select{width:100%}.tag{color:#f0c668;font-weight:bold}.urgent{color:#ff9690}.targets{display:flex;gap:7px;flex-wrap:wrap}.targets button{font-size:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.full{width:100%}.material{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}.points{display:flex;justify-content:space-between;gap:8px}.source{padding:9px;border-left:3px solid #f0c668;margin:7px 0}.source button{text-align:left;width:100%}details{margin-top:8px}summary{padding:8px;cursor:pointer}.summary{font-weight:bold}.note{white-space:pre-line}footer{padding:12px}.scrollx{overflow-x:auto}
 .map{position:relative;margin:8px 0;background:#0b0f12;border-radius:8px;overflow:hidden}.map img{width:100%;display:block;image-rendering:pixelated}.mk{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:3px solid;box-shadow:0 0 0 2px #000a;pointer-events:none}.mk.thin{border-width:2px;border-style:dashed}.mt{position:absolute;transform:translate(-50%,0);font-size:11px;font-weight:bold;padding:0 4px;border-radius:6px;white-space:nowrap;color:#10171d;pointer-events:none}.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:4px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin-right:4px;vertical-align:-1px}
 .sel{width:100%;text-align:left}.overlay{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end}.sheet{background:#1d2830;width:100%;max-height:80vh;overflow:auto;padding:8px;border-radius:12px 12px 0 0}.sheet .row{position:sticky;top:0;background:#1d2830;padding-bottom:6px}.opt{display:block;width:100%;text-align:left;margin:3px 0}.opt.on{border-color:#f0c668;color:#f0c668}
-</style></head><body>
-<div class="fixed"><div class="row"><button onclick="view='build';render()">내 빌드</button><button onclick="view='materials';render()">필요 소재</button><button onclick="view='field';render()">사냥·채집</button><button onclick="view='saved';render()">저장 세트</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="muted" style="padding-top:8px">최근 저장 데이터를 불러오는 중…</div></div>
+.bar{height:8px;background:#34434b;border-radius:4px;margin:6px 0;overflow:hidden}.bar i{display:block;height:100%;background:#a3d5a4}
+.wishrow{align-items:center;border-bottom:1px solid #ffffff14;padding:4px 0}.wishrow button{flex:0 0 auto;min-width:6em}</style></head><body>
+<div class="fixed"><div class="row"><button onclick="view='wish';render()">찜 목록</button><button onclick="view='field';render()">사냥·채집</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="muted" style="padding-top:8px">최근 저장 데이터를 불러오는 중…</div></div>
 <main id="app"></main>
 <script>const EQUIPMENT=/*EQUIPMENT*/null;const QUEST_DATA=/*QUESTS*/null;const FIELD_DATA=/*FIELD*/null;const MAP_DATA=/*MAPS*/null;/*CORE*//*FIELD_CORE*/
 const ix=makeIndex(EQUIPMENT),quests=Object.fromEntries(QUEST_DATA.quests.map(q=>[q.id,q]));
@@ -11,7 +12,7 @@ const CLASSES=[[0,'대검'],[7,'태도'],[1,'한손검'],[11,'쌍검'],[2,'해�
 const STYLES=['길드','스트라이커','에어리얼','부시도','연금','브레이브'];const PARTS=['무기','머리','몸통','팔','허리','다리','호석'];
 let lastRoute='';
 let draft=null;try{draft=JSON.parse(localStorage.getItem('mhxx-draft')||'null');}catch(e){}
-let inv=null,build={cls:7,style:5,weapon:null,charm:null,armor:[null,null,null,null,null],decos:Array.from({length:7},()=>[])},targets=[],choices={},view='build',rarity=3,ownedOnly=true,inventoryLoaded=false,skillAll=false,picker=null,sourceItem=null,searchResults=[],busy=false,message='';
+let inv=null,build={cls:7,style:5,weapon:null,charm:null,armor:[null,null,null,null,null],decos:Array.from({length:7},()=>[])},targets=[],choices={},view='wish',rarity=3,ownedOnly=false,inventoryLoaded=false,skillAll=false,picker=null,sourceItem=null,searchResults=[],busy=false,message='';
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function nameOf(id){return ix.items[id]?.name||'아이템 #'+id;}
 function skillName(t,at){return ix.skills[t]?.tiers.find(x=>x.at===at)?.name||ix.skills[t]?.name||'#'+t;}
@@ -20,7 +21,7 @@ function refreshInventory(){if(window.MHXXBuilder)MHXXBuilder.refresh();else mes
 window.setInventory=function(data){
  if(data.error){document.getElementById('saveStatus').textContent=data.error;return;}
  inv=data;document.getElementById('saveStatus').textContent=`${data.name} · ${new Date(data.saved).toLocaleString('ko-KR')} 저장 기준 · 플레이 중 획득분은 다음 저장 후 반영`;
- if(!inventoryLoaded){if(draft&&draft.character===data.name&&draft.build?.armor?.length===5){build=draft.build;targets=draft.targets||[];choices=draft.choices||{};rarity=draft.rarity||3;ownedOnly=draft.ownedOnly!==false;}else loadEquipped();inventoryLoaded=true;}render();
+ if(!inventoryLoaded){if(draft&&draft.character===data.name&&draft.build?.armor?.length===5){build=draft.build;targets=draft.targets||[];choices=draft.choices||{};rarity=draft.rarity||3;ownedOnly=draft.ownedOnly===true;}else loadEquipped();inventoryLoaded=true;}syncWishGoals();render();
 };
 function loadEquipped(){
  if(!inv)return;const byBox=Object.fromEntries(inv.gear.map(g=>[g.box,g]));const e=inv.equipped.map(i=>byBox[i]);
@@ -53,11 +54,11 @@ function pickerHTML(){const p=picker.part,caps=pieceSlots(build,ix);let h=`<div 
  if(!list.length)h+='<p>들어갈 수 있는 목표 스킬 장식주가 없어요. 목표 스킬이나 빈 슬롯을 확인하세요.</p>';
  }else if(p===6){h+=button('호석 없음',"build.charm=null;build.decos[6]=[];view='build';render()",'full');for(const g of inv?.gear||[])if(g.type===6)h+=button(`#${g.box+1} `+g.skills.map(([t,v])=>(ix.skills[t]?.name||t)+' '+v).join(' / ')+` · 슬롯 ${g.slots}`,`equip(6,'${g.box}')`,'full');
  }else if(p===0){const owned=(inv?.gear||[]).filter(g=>g.type===build.cls+7);if(ownedOnly){for(const g of owned)h+=button((ix.weapons[build.cls+':'+g.id]?.name||'#'+g.id)+` Lv${g.level} · 보유`, `equip(0,'${build.cls}:${g.id}:${g.level}')`,'full');}else{
- for(const w of EQUIPMENT.weapons.filter(w=>w.cls===build.cls&&w.id>0&&w.rarity<=rarity))h+=button(w.name+` · R${w.rarity}`,`equip(0,'${w.cls}:${w.id}:1')`,'full');}
+ for(const w of EQUIPMENT.weapons.filter(w=>w.cls===build.cls&&w.id>0&&w.rarity<=rarity))h+='<div class="row">'+button(w.name+` · R${w.rarity}`,`equip(0,'${w.cls}:${w.id}:1')`)+button(isWished('w:'+w.cls+':'+w.id)?'★ 찜':'☆ 찜',`wishWeapon(${w.cls},${w.id},1)`,'small')+'</div>';}
  }else{const owned=new Set((inv?.gear||[]).filter(g=>g.type===p).map(g=>g.id)),gunner=[4,6,10].includes(build.cls);let list=EQUIPMENT.armor.filter(a=>a.part===p&&a.rarity<=rarity&&(gunner?a.gunner:a.blade)&&(inv?.gender===0?a.male:a.female)&&(!ownedOnly||owned.has(a.id))&&(owned.has(a.id)||EQUIPMENT.recipes['a:'+p+':'+a.id]));
  list.sort((a,b)=>{const score=x=>x.skills.reduce((n,[t,v])=>n+(targets.some(g=>g.tree===t)?v:0),0);return score(b)-score(a)||a.rarity-b.rarity;});
  h+='<p class="muted">목표 스킬 우선 · '+esc(EQUIPMENT.nameSource||'내장 이름표')+'</p>';
- for(const a of list)h+=button(`${a.name} · R${a.rarity} · ${a.slots}슬롯${owned.has(a.id)?' · 보유':''}\n`+a.skills.map(([t,v])=>(ix.skills[t]?.name||t)+(v>0?'+':'')+v).join(' / '),`equip(${p},'${a.id}')`,'full');
+ for(const a of list)h+='<div class="row">'+button(`${a.name} · R${a.rarity} · ${a.slots}슬롯${owned.has(a.id)?' · 보유':''}\n`+a.skills.map(([t,v])=>(ix.skills[t]?.name||t)+(v>0?'+':'')+v).join(' / '),`equip(${p},'${a.id}')`)+(owned.has(a.id)?'':button(isWished('a:'+p+':'+a.id)?'★ 찜':'☆ 찜',`wishArmor(${p},${a.id})`,'small'))+'</div>';
  if(!list.length)h+='<p>이 조건의 장비가 없어요. 보유 장비 제한이나 등급을 바꿔 보세요.</p>';
  }
  return h+'</div>';
@@ -76,7 +77,7 @@ function buildHTML(){const r=calculate(build,ix);let h='<div class="card"><h2>�
  for(const s of r.active)h+=`<div class="points ${s.at<0?'bad':'good'}"><b>${esc(s.name)}</b><span>${s.points}pt</span></div>`;
  if(!r.active.length)h+='<p>발동 포인트에 도달한 스킬이 없어요.</p>';
  if(r.torso||r.secret||r.boost)h+=`<p class="muted">몸통 배가 ${r.torso}부위 · 스킬 가산 ${r.secret?'+2':'없음'} · 호석 계통 배가 ${r.boost?'적용':'없음'}</p>`;
- h+='<details><summary>전체 스킬 포인트</summary>'+Object.entries(r.totals).filter(([t,v])=>v!==0).map(([t,v])=>`<div class="points"><span>${esc(ix.skills[t]?.name||t)}</span><span>${v}</span></div>`).join('')+'</details><div class="row">'+button('내 빌드 저장',"saveBuild()")+button('필요 소재 확인',"view='materials';sourceItem=null;render()")+'</div></div>';return h;
+ h+='<details><summary>전체 스킬 포인트</summary>'+Object.entries(r.totals).filter(([t,v])=>v!==0).map(([t,v])=>`<div class="points"><span>${esc(ix.skills[t]?.name||t)}</span><span>${v}</span></div>`).join('')+'</details><div class="row">'+button('내 빌드 저장',"saveBuild()")+button('☆ 이 빌드 찜하기',"wishCurrentBuild()")+button('필요 소재 확인',"view='materials';sourceItem=null;render()")+'</div></div>';return h;
 }
 async function runSearch(){if(busy)return;if(!targets.length){message='목표 스킬을 먼저 선택하세요.';render();return;}busy=true;render();try{searchResults=await searchBuilds(build,ix,targets,{ownedOnly,rarity,inventory:inv});message=searchResults.length?'':'조건에 맞는 장비 후보가 없어요. 등급·보유 제한을 조절하세요.';}catch(e){message='후보 검색 중 오류: '+e.message;}busy=false;render();if(searchResults.length)document.getElementById('candidate-results')?.scrollIntoView?.({block:'start'});}
 let fieldMonster=null,fieldLocation=0,fieldRankFilter='all',fieldKind='all',fieldQuest=0,sourceExpanded=false;
@@ -100,7 +101,7 @@ function mapHTML(location,marks){const m=MAP_DATA?.maps?.[fieldBaseLocation(loca
 function areaKey(area){if(area==='Base Camp')return 'camp';const n=String(area).match(/\d+/);return n?n[0]:area;}
 function habitatMapHTML(h){const marks=[],add=(list,kind,tag)=>{for(const a of list||[])marks.push({area:String(a),kind,tag});};
  add(h.start,'start','시작');add(h.rest,'rest','휴식');add(h.specificStart,'special','특정 시작');add(h.move,'move','');return mapHTML(h.location,marks);}
-function gatherMapHTML(location,rows,tag){const marks=[];for(const r of rows){const goal=farmGoals.includes(r.id);marks.push({area:areaKey(r.area),kind:goal?'goal':'gather',tag:tag(r)});}
+function gatherMapHTML(location,rows,tag){const marks=[];for(const r of rows){const goal=allGoals().includes(r.id);marks.push({area:areaKey(r.area),kind:goal?'goal':'gather',tag:tag(r)});}
  marks.sort((a,b)=>(b.kind==='goal')-(a.kind==='goal'));return mapHTML(location,marks);}
 function habitatHTML(h){const loc=fx.locations[h.location],nums=x=>x?.length?x.join(', '):'자료 없음';return `<div class="source"><b>${esc(loc?.name?.split('・')[0]||'#'+h.location)}</b><div class="grid"><div>시작 구역<br><b class="gold">${esc(nums(h.start))}</b></div><div>휴식 구역<br><b class="good">${esc(nums(h.rest))}</b></div></div><p>이동 가능 구역: ${esc(nums(h.move))}</p>${habitatMapHTML(h)}${h.specificStart?.length?'<p>특정 퀘스트 시작: '+h.specificStart.join(', ')+'</p>':''}<span class="muted">${h.source?.game==='MHXX'?'일본 MHXX':'MHGU 참고'} · 게임에 정해진 이동 순서는 없어요. 시작 구역에서 이동 가능 구역 사이를 옮겨 다니고, 지치면 휴식 구역으로 가요.</span>${button('이 지역 채집 보기',`fieldLocation=${h.location};fieldMonster=null;render()`,'full')}</div>`;}
 function fieldHTML(){let h='<div class="card"><h2>몬스터 · 채집 현장 정보</h2><p class="muted">일본 MHXX 자료 우선 · 채집과 일부 미대조 항목은 MHGU 참고 자료를 구분해 표시해요.</p>';
@@ -116,7 +117,7 @@ function fieldHTML(){let h='<div class="card"><h2>몬스터 · 채집 현장 정
  const drops=[];for(const [id,rows] of Object.entries(FIELD_DATA.drops))for(const row of rows)if(row.monster===m.id&&fieldRankAllowed(row.rank,fieldRankFilter))drops.push({id:+id,...row});
  h+='<div class="card"><h3>갈무리 · 포획 · 부위 파괴 · 유실물</h3>';if(!drops.length)h+='<p>이 등급의 연결 자료가 없어요.</p>';for(const r of drops)h+=`<div class="line"><b>${esc(nameOf(r.id))}</b><p>${esc(fieldRank(r.rank))} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · 보상표 ${r.chance}%</p>${button('전체 입수처',`sourceItem=${r.id};view='materials';sourceExpanded=false;render()`,'small')}</div>`;h+='</div>';
  }else if(fieldLocation){const gather=[];for(const [id,rows] of Object.entries(FIELD_DATA.gathering))for(const row of rows)if(row.location===fieldLocation&&fieldRankAllowed(row.rank,fieldRankFilter))gather.push({id:+id,...row});
- const grouped=Object.groupBy?Object.groupBy(gather,r=>r.area):gather.reduce((o,r)=>((o[r.area]||=[]).push(r),o),{});h+='<div class="card"><h3>'+esc(fx.locations[fieldLocation]?.name)+' 구역별 채집</h3><p class="muted">확률은 해당 포인트의 추첨 비율이에요. 포인트 출현 여부와는 달라요.</p>'+gatherMapHTML(fieldLocation,gather,r=>{const n=gather.filter(x=>x.area===r.area);return farmGoals.includes(r.id)?'★목표':new Set(n.map(x=>x.id)).size+'종';});for(const [area,rows] of Object.entries(grouped).sort((a,b)=>a[0].localeCompare(b[0],'ko',{numeric:true}))){h+=`<details><summary>${esc(area)} · ${rows.length}개 항목</summary>`;for(const r of rows)h+=`<div class="line"><b>${esc(nameOf(r.id))}</b><div>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}% · ${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} #${r.group}</div>${button('소재 입수처',`sourceItem=${r.id};view='materials';sourceExpanded=false;render()`,'small')}</div>`;h+='</details>';}if(!gather.length)h+='<p>이 지역·등급의 채집 자료가 없어요.</p>';h+='</div>';
+ const grouped=Object.groupBy?Object.groupBy(gather,r=>r.area):gather.reduce((o,r)=>((o[r.area]||=[]).push(r),o),{});h+='<div class="card"><h3>'+esc(fx.locations[fieldLocation]?.name)+' 구역별 채집</h3><p class="muted">확률은 해당 포인트의 추첨 비율이에요. 포인트 출현 여부와는 달라요.</p>'+gatherMapHTML(fieldLocation,gather,r=>{const n=gather.filter(x=>x.area===r.area);return allGoals().includes(r.id)?'★목표':new Set(n.map(x=>x.id)).size+'종';});for(const [area,rows] of Object.entries(grouped).sort((a,b)=>a[0].localeCompare(b[0],'ko',{numeric:true}))){h+=`<details><summary>${esc(area)} · ${rows.length}개 항목</summary>`;for(const r of rows)h+=`<div class="line"><b>${esc(nameOf(r.id))}</b><div>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}% · ${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} #${r.group}</div>${button('소재 입수처',`sourceItem=${r.id};view='materials';sourceExpanded=false;render()`,'small')}</div>`;h+='</details>';}if(!gather.length)h+='<p>이 지역·등급의 채집 자료가 없어요.</p>';h+='</div>';
  }else h+='<div class="card">몬스터를 고르면 출현·이동·휴식 구역과 보상을, 지역을 고르면 구역별 채집 소재를 볼 수 있어요.</div>';
  return h+'<footer class="muted">'+(FIELD_DATA.source?.name?esc(FIELD_DATA.source.name)+'<br>':'')+'각 항목의 출처를 함께 표시해요. 이동 구역 목록은 현재 몬스터 위치나 실시간 이동 추적이 아니에요.</footer>';
 }
@@ -156,7 +157,7 @@ function candidateCardsHTML(){let h='<div class="card" id="candidate-results" st
  h+='<details><summary>바뀌는 장비 보기</summary>';for(const p of summary.changed){const now=ix.armor[p+':'+equippedBuild(inv).armor[p-1]],next=ix.armor[p+':'+x.build.armor[p-1]];h+=`<p>${PARTS[p]}: ${esc(now?.name||'없음')} → <b>${esc(next?.name||'없음')}</b></p>`;}h+='</details>';
  const negatives=x.result.active.filter(s=>s.at<0);if(negatives.length)h+='<p class="bad">마이너스 스킬: '+negatives.map(s=>esc(s.name)).join(', ')+'</p>';
  if(x.result.errors.length)h+='<p class="bad">'+x.result.errors.map(esc).join(' / ')+'</p>';
- h+='<div class="row">'+button('이 후보로 편집',`applyCandidate(${i},false)`)+button('부족 소재부터 보기',`applyCandidate(${i},true)`)+'</div></div>';
+ h+='<div class="row">'+button('이 후보로 편집',`applyCandidate(${i},false)`)+button('부족 소재부터 보기',`applyCandidate(${i},true)`)+button('☆ 찜하기',`wishCandidate(${i})`)+'</div></div>';
  });return h+'</div>';
 }
 function applyCandidate(i,materials){build=JSON.parse(JSON.stringify(searchResults[i].build));searchResults=[];choices={};sourceItem=null;view=materials?'materials':'build';message='계획에 적용했어요. 게임 장비와 세이브는 그대로예요.';render();}
@@ -164,10 +165,90 @@ function labelOrigin(p){let row=p===0?(build.weapon&&ix.weapons[build.weapon.cls
  return row?.originalName?`<details><summary class="muted">일판 원문 보기</summary><span>${esc(row.originalName)}</span></details>`:row&&/[ぁ-ヺ一-龯]/.test(row.name)?'<div class="muted">게임 이름표 원문</div>':'';
 }
 let farmGoals=[];try{farmGoals=JSON.parse(localStorage.getItem('mhxx-farm-goals')||'[]');}catch(e){}
-function storeFarmGoals(){farmGoals=[...new Set(farmGoals)].slice(0,30);localStorage.setItem('mhxx-farm-goals',JSON.stringify(farmGoals));if(window.MHXXBuilder?.setFarmGoals)MHXXBuilder.setFarmGoals(JSON.stringify(farmGoals));}
+function storeFarmGoals(){farmGoals=[...new Set(farmGoals)].slice(0,30);localStorage.setItem('mhxx-farm-goals',JSON.stringify(farmGoals));if(window.MHXXBuilder?.setFarmGoals)MHXXBuilder.setFarmGoals(JSON.stringify(allGoals().slice(0,60)));}
+// Wishlist (찜): gear or whole builds the player wants; their missing materials are tracked with the manual goals.
+let wishes=[];try{wishes=JSON.parse(localStorage.getItem('mhxx-wishlist')||'[]');}catch(e){}
+let wishGoals=[];
+function allGoals(){return [...new Set([...farmGoals,...wishGoals])];}
+function emptyBuild(cls){return {cls,style:build.style,weapon:null,charm:null,armor:[null,null,null,null,null],decos:Array.from({length:7},()=>[])};}
+function wishBuild(w){if(w.kind==='build')return w.build;const b=emptyBuild(w.cls??build.cls);if(w.kind==='deco')b.decos[0]=Array(w.count||1).fill(w.id);else if(w.kind==='weapon')b.weapon={cls:w.cls,id:w.id,level:w.level};else b.armor[w.part-1]=w.id;return b;}
+function wishKey(w){return w.kind==='deco'?'d:'+w.id:w.kind==='build'?'b:'+w.name:w.kind==='weapon'?'w:'+w.cls+':'+w.id:'a:'+w.part+':'+w.id;}
+function wishName(w){if(w.kind==='deco')return (ix.decos[w.id]?.name||'장식주 #'+w.id)+' ×'+(w.count||1);if(w.kind==='build')return w.name;if(w.kind==='weapon')return (ix.weapons[w.cls+':'+w.id]?.name||'무기 #'+w.id)+' Lv'+w.level;return ix.armor[w.part+':'+w.id]?.name||'방어구 #'+w.id;}
+function wishPlan(w){return materialPlan(wishBuild(w),ix,inv,{});}
+function isWished(key){return wishes.some(w=>wishKey(w)===key);}
+// Every wish's materials added up: two wishes that each need 5 of an item need 10, whatever each alone says
+function wishTotals(){const t={};for(const w of wishes)for(const m of wishPlan(w).materials){const x=t[m.id]||(t[m.id]={id:m.id,need:0,owned:m.owned,from:[]});x.need+=m.need;x.from.push(wishName(w));}
+ for(const x of Object.values(t))x.missing=Math.max(0,x.need-x.owned);return t;}
+function syncWishGoals(){const miss=new Set();for(const x of Object.values(wishTotals()))if(x.missing>0)miss.add(x.id);wishGoals=[...miss];
+ if(window.MHXXBuilder?.setFarmGoals)MHXXBuilder.setFarmGoals(JSON.stringify(allGoals().slice(0,60)));}
+function storeWishes(){wishes=wishes.slice(0,30);try{localStorage.setItem('mhxx-wishlist',JSON.stringify(wishes));}catch(e){}syncWishGoals();}
+function toggleWish(w){const k=wishKey(w);if(isWished(k))wishes=wishes.filter(x=>wishKey(x)!==k);else{wishes.push(w);message='찜했어요: '+wishName(w)+' · 부족한 소재는 퀘스트 화면에 표시돼요.';}storeWishes();render();}
+// Wishes sent from the port's settings menu (its build simulator): a build, the decorations it needs
+window.addPortWishes=function(list){let n=0;for(const w of list||[]){const k=wishKey(w),at=wishes.findIndex(x=>wishKey(x)===k);if(at>=0){if(w.kind==='deco'){wishes[at]=w;n++;}continue;}wishes.push(w);n++;}
+ if(n){storeWishes();message='포트 메뉴 시뮬에서 찜 '+n+'개가 왔어요.';render();}return n;};
+function wishArmor(p,id){toggleWish({kind:'armor',part:p,id,cls:build.cls});}
+function wishWeapon(cls,id,level){toggleWish({kind:'weapon',cls,id,level});}
+function wishCurrentBuild(){const name=(CLASSES.find(x=>x[0]===build.cls)?.[1]||'')+' 빌드 '+(wishes.filter(w=>w.kind==='build').length+1);  // (no prompt(): a WebView without a chrome client shows none)
+toggleWish({kind:'build',name,build:JSON.parse(JSON.stringify(build))});}
+function wishCandidate(i){const c=searchResults[i];if(!c)return;toggleWish({kind:'build',name:'추천 후보 '+(i+1)+' · '+(CLASSES.find(x=>x[0]===c.build.cls)?.[1]||''),build:JSON.parse(JSON.stringify(c.build))});}
+function unwish(i){wishes.splice(i,1);storeWishes();render();}
+const PRESETS=[{"key":"low_atk","name":"공격【중】 (쟈기·팡고)","rank":"하위","gunner":0,"weapons":"검사 공통","cls":7,"armor":[23,23,44,23,44],"decos":[],"charm":"","skills":"공격력UP【중】"},{"key":"low_atk_g","name":"공격【중】 (쟈기·팡고)","rank":"하위","gunner":1,"weapons":"거너 공통","cls":10,"armor":[24,24,45,24,45],"decos":[],"charm":"","skills":"공격력UP【중】"},{"key":"low_crit","name":"공격【소】+간파","rank":"하위","gunner":0,"weapons":"검사 공통","cls":7,"armor":[23,23,21,23,21],"decos":[[2762,3]],"charm":"","skills":"공격력UP【소】 · 간파+1"},{"key":"low_guard","name":"가드 (자자미 세트)","rank":"하위","gunner":0,"weapons":"랜스·건랜스","cls":7,"armor":[111,111,111,111,111],"decos":[],"charm":"","skills":"가드 성능+1"},{"key":"low_razor","name":"업물 (브나하 세트)","rank":"하위","gunner":0,"weapons":"검사 공통","cls":7,"armor":[37,37,37,37,37],"decos":[],"charm":"","skills":"업물"},{"key":"g_gugi","name":"검사 교복 (그리드·기자미 혼합)","rank":"G급","gunner":0,"weapons":"검사 공통","cls":7,"armor":[1106,902,1106,902,1106],"decos":[[2773,2],[2774,2],[2765,2],[2766,2]],"charm":"달인 +9 · 슬롯 2 (오래된 부적, 첫 스킬은 아무거나 +1)","skills":"간파+2 · 예리도+2 · 업물 · 약점 특효 · 초회심"},{"key":"g_gs","name":"대검 화력","rank":"G급","gunner":0,"weapons":"대검","cls":0,"armor":[1004,1106,1106,1185,964],"decos":[[2700,1],[2810,2],[2811,1],[2711,1],[2774,2],[2779,1]],"charm":"차지 단축 +6 · 슬롯 3","skills":"도전자+2 · 예리도+1 · 발도술【기】 · 초회심 · 집중"},{"key":"g_power","name":"화력 (공격【중】·간파)","rank":"G급","gunner":0,"weapons":"조충곤 등 검사","cls":13,"armor":[611,960,1058,1104,1004],"decos":[[2766,1],[2667,2],[2669,1]],"charm":"베는맛 +7 · 슬롯 3","skills":"공격력UP【중】 · 간파+2 · 업물 · 약점 특효 · 초회심"},{"key":"g_crit","name":"회심 특화","rank":"G급","gunner":0,"weapons":"쌍검 등 검사","cls":11,"armor":[611,902,1096,1104,1004],"decos":[[2767,1],[2768,2],[2765,1]],"charm":"통격 +6 · 슬롯 3","skills":"간파+2 · 업물 · 약점 특효 · 연격의 마음가짐 · 초회심"},{"key":"g_hammer","name":"해머 (집중)","rank":"G급","gunner":0,"weapons":"해머","cls":2,"armor":[611,1106,1106,1104,1106],"decos":[[2778,2],[2779,2],[2773,2],[2700,1],[2766,1]],"charm":"통격 +6 · 슬롯 3","skills":"예리도+2 · 간파+2 · 약점 특효 · 초회심 · 집중"},{"key":"g_horn","name":"수렵피리","rank":"G급","gunner":0,"weapons":"수렵피리","cls":12,"armor":[960,1106,1004,1056,1106],"decos":[[2700,1],[2888,1],[2765,1],[2774,2]],"charm":"청각보호 +7 · 슬롯 3","skills":"고급 귀마개 · 예리도+1 · 약점 특효 · 초회심 · 피리 명인"},{"key":"g_lance","name":"랜스·건랜스 W가드","rank":"G급","gunner":0,"weapons":"랜스·건랜스","cls":3,"armor":[922,1050,922,1106,922],"decos":[[2700,3],[2701,1],[2795,1],[2668,2],[2669,1]],"charm":"가드 성능 +6 · 슬롯 2","skills":"공격력UP【중】 · 예리도+2 · 가드 성능+2 · 실드 마스터"},{"key":"g_cb","name":"차지액스 가드","rank":"G급","gunner":0,"weapons":"차지액스","cls":14,"armor":[1106,1106,960,1187,1106],"decos":[[2700,2],[2804,5],[2795,1],[2796,3],[2668,1]],"charm":"납도 +10 · 슬롯 3","skills":"공격력UP【중】 · 예리도+2 · 가드 성능+2 · 납도술 · 포술사"},{"key":"g_bow","name":"활 (연사)","rank":"G급","gunner":1,"weapons":"활","cls":10,"armor":[611,1107,1005,1105,1107],"decos":[[2765,1],[2766,2],[2727,1],[2779,1]],"charm":"차지 단축 +6 · 슬롯 3","skills":"간파+2 · 통상탄·연사활UP · 약점 특효 · 초회심 · 집중"},{"key":"g_hbg","name":"헤비보우건 관통","rank":"G급","gunner":1,"weapons":"헤비보우건","cls":4,"armor":[611,1155,919,1105,1057],"decos":[[2773,2],[2755,1],[2756,3]],"charm":"반동 +6 · 슬롯 3","skills":"간파+2 · 반동 경감+1 · 관통탄·관통활UP · 탄도강화 · 초회심"}];
+// Well-known sets (교복): community templates, armor + decorations; their charm is noted (Save tools can make it)
+let presetRank='하위';
+function presetBuild(x){const decos=Array.from({length:7},()=>[]);for(const [id,n] of x.decos)for(let k=0;k<n;k++)decos[0].push(id);return {cls:x.cls,style:0,weapon:null,charm:null,armor:x.armor.slice(),decos};}
+function wishPreset(i){const x=PRESETS[i];toggleWish({kind:'build',name:'교복 · '+x.name,build:presetBuild(x),charm:x.charm,skills:x.skills});}
+function presetHTML(){const ranks=[...new Set(PRESETS.map(x=>x.rank))];let h='<div class="card"><h2>교복 세팅</h2><div class="row">'+ranks.map(r=>button((r===presetRank?'● ':'')+r,`presetRank='${r}';render()`,'small')).join('')+'</div>';
+ PRESETS.forEach((x,i)=>{if(x.rank!==presetRank)return;const k='b:교복 · '+x.name;
+  h+='<div class="row wishrow"><span style="flex:1"><b>'+esc(x.name)+'</b> <span class="muted">· '+esc(x.weapons)+'</span><br>'+esc(x.skills)+'<br><span class="muted">'+x.armor.map((id,p)=>esc(ix.armor[(p+1)+':'+id]?.name||'?')).join(' / ')+(x.charm?'<br>호석: '+esc(x.charm):'')+'</span></span>'+button(isWished(k)?'★ 찜':'☆ 찜',`wishPreset(${i})`,'small')+'</div>';});
+ return h+'<p class="muted">출처: 장비 조합은 xov.jp「MHXX G級テンプレ装備」, renote「序盤・下位テンプレ装備」 글에서 옮겼어요. 호석은 게임에서 나올 수 있는 값으로 맞췄어요.</p></div>';}
+// Find any gear to wish for (like the later games' dex apps): by name, part or weapon type, skill, rarity
+let ws={q:'',part:'all',skill:0,rmin:1,rmax:10,mine:true,type:'all'};
+function wishSkillOptions(){const used=new Set();for(const a of EQUIPMENT.armor)for(const [t,v] of a.skills||[])if(v>0)used.add(t);
+ return EQUIPMENT.skills.filter(k=>k.id>0&&used.has(k.id)).sort((a,b)=>a.name.localeCompare(b.name,'ko'));}
+function wishSearchResults(){const q=ws.q.trim().toLowerCase(),out=[];const sex=inv?.gender;
+ const okR=r=>r>=ws.rmin&&r<=ws.rmax,hit=n=>!q||String(n||'').toLowerCase().includes(q);
+ if(ws.part==='all'||ws.part.startsWith('w')){if(!ws.skill){const cls=ws.part.startsWith('w:')?+ws.part.slice(2):null;
+  for(const w of EQUIPMENT.weapons)if(w.id>0&&(cls===null||w.cls===cls)&&okR(w.rarity)&&(hit(w.name)||hit(w.final)))out.push({kind:'weapon',w,score:w.rarity});}}
+ if(ws.part==='all'||/^[1-5]$/.test(ws.part)){const part=/^[1-5]$/.test(ws.part)?+ws.part:null;
+  for(const a of EQUIPMENT.armor){if(!a.id||(part&&a.part!==part)||!okR(a.rarity)||!hit(a.name))continue;
+   if(ws.mine&&sex!==undefined&&!(sex===0?a.male:a.female))continue;
+   if(ws.type==='blade'&&!a.blade||ws.type==='gunner'&&!a.gunner)continue;
+   let pts=0;if(ws.skill){pts=(a.skills||[]).find(([t])=>t===ws.skill)?.[1]||0;if(pts<=0)continue;}
+   out.push({kind:'armor',a,score:(EQUIPMENT.recipes['a:'+a.part+':'+a.id]?100000:0)+pts*100+a.rarity});}}
+ out.sort((x,y)=>y.score-x.score);return out;}
+function wishSearchRow(r){if(r.kind==='weapon'){const w=r.w,k='w:'+w.cls+':'+w.id,cls=CLASSES.find(c=>c[0]===w.cls)?.[1]||'';
+  return '<div class="row wishrow">'+`<span style="flex:1">${esc(w.name)}${w.final&&w.final!==w.name?' → '+esc(w.final):''}<br><span class="muted">${cls} · R${w.rarity}</span></span>`+button(isWished(k)?'★ 찜':'☆ 찜',`wishWeapon(${w.cls},${w.id},${w.max||1})`,'small')+'</div>';}
+ const a=r.a,k='a:'+a.part+':'+a.id,owned=(inv?.gear||[]).some(g=>g.type===a.part&&g.id===a.id),craft=!!EQUIPMENT.recipes[k];
+ return '<div class="row wishrow">'+`<span style="flex:1">${esc(a.name)} <span class="muted">· ${PARTS[a.part]} · R${a.rarity} · ${a.slots}슬롯${owned?' · 보유':''}${craft?'':' · 제작법 없음(배포·이벤트)'}</span><br><span class="muted">${(a.skills||[]).map(([t,v])=>esc(ix.skills[t]?.name||t)+(v>0?'+':'')+v).join(' / ')}</span></span>`+(craft?button(isWished(k)?'★ 찜':'☆ 찜',`wishArmor(${a.part},${a.id})`,'small'):'')+'</div>';}
+function wishSearchRun(){const el=document.getElementById('wishResults');if(!el)return;const r=wishSearchResults();
+ el.innerHTML=`<p class="muted">${r.length}개${r.length>60?' · 위에서 60개만 보여요. 더 좁혀 주세요':''}</p>`+r.slice(0,60).map(wishSearchRow).join('');}
+function wishSearchHTML(){const opt=(v,t,cur)=>`<option value="${v}"${String(v)===String(cur)?' selected':''}>${esc(t)}</option>`;
+ let h='<div class="card"><h2>장비 찾기</h2><input id="wq" placeholder="장비 이름" value="'+esc(ws.q)+'" oninput="ws.q=this.value;wishSearchRun()" style="width:100%;box-sizing:border-box;font-size:1.1em;padding:10px;border-radius:10px;background:#0e151b;color:inherit;border:1px solid #ffffff33">';
+ h+='<div class="row" style="margin-top:8px"><select onchange="ws.part=this.value;if(ws.part.startsWith(\'w\'))ws.skill=0;render()">'+opt('all','모든 장비',ws.part)+opt('w','무기 전체',ws.part)+CLASSES.map(([id,n])=>opt('w:'+id,n,ws.part)).join('')+[1,2,3,4,5].map(p=>opt(p,PARTS[p],ws.part)).join('')+'</select>';
+ h+='<select onchange="ws.skill=+this.value;if(ws.skill&&ws.part.startsWith(\'w\'))ws.part=\'all\';render()">'+opt(0,'모든 스킬',ws.skill)+wishSkillOptions().map(k=>opt(k.id,k.name,ws.skill)).join('')+'</select></div>';
+ h+='<div class="row" style="margin-top:8px"><select onchange="ws.rmin=+this.value;if(ws.rmax<ws.rmin)ws.rmax=ws.rmin;render()">'+[...Array(10)].map((_,i)=>opt(i+1,'R'+(i+1)+'부터',ws.rmin)).join('')+'</select><select onchange="ws.rmax=+this.value;if(ws.rmin>ws.rmax)ws.rmin=ws.rmax;render()">'+[...Array(10)].map((_,i)=>opt(i+1,'R'+(i+1)+'까지',ws.rmax)).join('')+'</select>';
+ h+='<select onchange="ws.type=this.value;render()">'+opt('all','검사·거너',ws.type)+opt('blade','검사',ws.type)+opt('gunner','거너',ws.type)+'</select>'+button(ws.mine?'내 성별만':'모든 성별',"ws.mine=!ws.mine;render()",'small')+'</div>';
+ return h+'<div id="wishResults"></div></div>';}
+function wishHTML(){let h=presetHTML()+'<div class="card"><h2>찜 목록</h2><p class="muted">세이브의 아이템 상자 기준이에요. 부족한 소재는 자동으로 추적해서 퀘스트 화면 지도와 브리핑에 나와요. 플레이 중 얻은 건 저장 뒤 [보유량 갱신]을 누르면 반영돼요.</p>';
+ if(!inventoryLoaded)h+='<p class="bad">세이브를 아직 못 읽었어요. 보유량 갱신을 눌러 주세요.</p>';
+ if(!wishes.length)h+='<p>아직 찜한 게 없어요. 위 교복 세팅이나 아래 [장비 하나씩 찾아서 찜하기]에서 ☆ 찜을 누르세요.</p>';
+ const tot=wishTotals();
+ if(wishes.length>1){const all=Object.values(tot).sort((a,b)=>b.missing-a.missing||a.id-b.id),need=all.reduce((n,m)=>n+m.need,0),have=all.reduce((n,m)=>n+Math.min(m.owned,m.need),0),pct=need?Math.round(have*100/need):100;
+  h+=`<div class="source"><div class="row" style="justify-content:space-between"><b>합산 소재 · 찜 ${wishes.length}개 전부</b><span class="${all.every(m=>!m.missing)?'good':'gold'}">${have} / ${need} · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>`;
+  for(const m of all)h+=`<div class="line row" style="justify-content:space-between"><span>${esc(nameOf(m.id))}${m.from.length>1?`<br><span class="muted">${m.from.length}개 찜에 필요</span>`:''}</span><span class="${m.missing?'bad':'good'}">${m.owned} / ${m.need}${m.missing?' (부족 '+m.missing+')':''}</span>${m.missing?button('입수처',`sourceItem=${m.id};view='materials';render()`,'small'):''}</div>`;
+  h+='</div>';}
+ wishes.forEach((w,i)=>{const p=wishPlan(w),mats=p.materials.slice().sort((a,b)=>b.missing-a.missing||a.id-b.id);
+  const need=mats.reduce((n,m)=>n+m.need,0),have=mats.reduce((n,m)=>n+Math.min(m.owned,m.need),0),pct=need?Math.round(have*100/need):100,ready=mats.every(m=>!m.missing),shared=ready&&mats.some(m=>tot[m.id]?.missing>0);
+  h+=`<div class="source"><div class="row" style="justify-content:space-between"><b>★ ${esc(wishName(w))}</b>${shared?'<span class="gold">이것만 만들면 가능 · 다른 찜과 소재 겹침</span>':ready?'<span class="good">제작 가능!</span>':`<span class="gold">${have} / ${need} · ${pct}%</span>`}</div><div class="bar"><i style="width:${pct}%"></i></div>`;
+  if(!mats.length)h+='<p class="good">이미 가지고 있어요.</p>';
+  for(const m of mats)h+=`<div class="line row" style="justify-content:space-between"><span>${esc(nameOf(m.id))}</span><span class="${m.missing?'bad':'good'}">${m.owned} / ${m.need}</span>${m.missing?button('입수처',`sourceItem=${m.id};view='materials';render()`,'small'):''}</div>`;
+  if(w.charm)h+='<p class="muted">필요 호석: '+esc(w.charm)+' · 포트 메뉴 세이브 도구로 만들 수 있어요</p>';
+  h+='<div class="row">'+button('찜 해제',`unwish(${i})`)+'</div></div>';});
+ return h+'</div><details class="card"'+(ws.open?' open':'')+' ontoggle="ws.open=this.open"><summary>장비 하나씩 찾아서 찜하기</summary>'+wishSearchHTML()+'</details>';
+}
 function toggleFarmGoal(id){if(farmGoals.includes(id))farmGoals=farmGoals.filter(x=>x!==id);else farmGoals.push(id);storeFarmGoals();render();}
 function trackMissing(){farmGoals=materialPlan(build,ix,inv,choices).materials.filter(x=>x.missing>0).map(x=>x.id);storeFarmGoals();message='부족 소재를 사냥 목표로 추적해요. 퀘스트의 몬스터와 연결된 획득 조건을 표시해요.';render();}
-function farmingAdviceHTML(monsterIds,rank){let h='';for(const id of farmGoals){const rows=fieldDropRows(FIELD_DATA,id,rank).filter(x=>monsterIds.includes(x.monster));if(!rows.length)continue;
+function farmingAdviceHTML(monsterIds,rank){let h='';for(const id of allGoals()){const rows=fieldDropRows(FIELD_DATA,id,rank).filter(x=>monsterIds.includes(x.monster));if(!rows.length)continue;
  h+=`<div class="source"><b class="gold">추적 소재: ${esc(nameOf(id))}</b>`;
  for(const r of rows.slice(0,6))h+=`<p>${esc(fx.monsters[r.monster]?.name)} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · ${r.chance}% ${r.source?.game==='MHXX'?'(일본 MHXX)':'(MHGU 참고)'}</p>`;
  h+='<span class="muted">각 보상표 1회 추첨 비율이에요. 갈무리 횟수·포획 보상 수가 달라 전체 획득률로 비교할 수는 없어요.</span></div>';
@@ -208,6 +289,6 @@ function replaceSelects(){if(typeof document.createElement!=='function')return;f
 function openSelect(sel){closeSelect();const o=document.createElement('div');o.id='selOverlay';o.className='overlay';let h='<div class="sheet"><div class="row"><b>선택</b><button type="button" onclick="closeSelect()">닫기</button></div>';[...sel.options].forEach((opt,i)=>{h+=`<button type="button" class="opt${i===sel.selectedIndex?' on':''}" data-i="${i}">${esc(opt.text)}</button>`;});o.innerHTML=h+'</div>';
  o.onclick=e=>{const t=e.target.closest('[data-i]');if(t){sel.selectedIndex=+t.dataset.i;closeSelect();sel.dispatchEvent(new Event('change',{bubbles:true}));}else if(e.target===o)closeSelect();};document.body.appendChild(o);o.querySelector('.on')?.scrollIntoView({block:'center'});o.querySelector('.on,.opt')?.focus();}
 function closeSelect(){document.getElementById('selOverlay')?.remove();}
-function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=message?'<div class="card gold">'+esc(message)+'</div>':'';h+=view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
+function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=message?'<div class="card gold">'+esc(message)+'</div>':'';h+=view==='wish'?wishHTML():view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();if(view==='wish')wishSearchRun();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
 render();
 </script></body></html>

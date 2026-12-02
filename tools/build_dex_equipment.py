@@ -8,6 +8,20 @@ from build_dex_data import archive,strings
 def records(b,n):
  count=struct.unpack_from('<I',b,4)[0];assert len(b)==8+count*n,(len(b),count,n)
  return [b[i:i+n] for i in range(8,len(b),n)]
+def reach(sources,quests):
+ """Per material, the earliest progress whose quests reward it: [village star, hub level] (99: none). Hub levels
+ count 1..7 then G1.. as 8..; event quests count as the hub's. Items no quest rewards (gathered, bought) are left out."""
+ q={x['id']:x for x in quests};out={}
+ for iid,rows in sources.items():
+  v=h=99
+  for row in rows:
+   x=q.get(row[0])
+   if not x:continue
+   c,st=x['category'],x['stars']
+   if c.startswith('마을'):v=min(v,max(1,st))
+   elif st<100:h=min(h,max(1,st if st<=7 else st-3))
+  if v<99 or h<99:out[iid]=[v,h]
+ return out
 def main(game,patch,questfile,out):
  r=archive(game/'nativeNX/arc/resident.arc');kr=archive(patch/'nativeNX/arc/resident.arc');f=kr['GUI\\02_common\\font\\font_festa'];n=struct.unpack_from('<I',f,28)[0];cs=[struct.unpack_from('<I',f,len(f)-20*n+i*20)[0] for i in range(n)];start=cs.index(0x7a00);mp={chr(cs[start+i]):bytes([176+i//94,161+i%94]).decode('cp949') for i in range(2350)}
  equip=archive(game/'nativeNX/arc/ui/equipMsgData.arc');equip_patch=archive(patch/'nativeNX/arc/ui/equipMsgData.arc') if (patch/'nativeNX/arc/ui/equipMsgData.arc').exists() else {}
@@ -91,7 +105,7 @@ def main(game,patch,questfile,out):
     iid,count,chance=struct.unpack_from('<HBB',raw,24+4*j)
     if iid and count and chance:sources.setdefault(str(iid),[]).append([id,slot,count,chance])
  items=[dict(id=i,name=itemnames[2*i],description=itemnames[2*i+1]) for i in range(len(itemnames)//2)]
- result=dict(format=1,nameSource='게임 장비 메시지: nativeNX/arc/ui/equipMsgData.arc',armor=armor,skills=skills,decos=decos,weapons=weapons,recipes=recipes,items=items,sources=sources,provisions=provisions)
+ result=dict(format=1,nameSource='게임 장비 메시지: nativeNX/arc/ui/equipMsgData.arc',armor=armor,skills=skills,decos=decos,weapons=weapons,recipes=recipes,items=items,sources=sources,reach=reach(sources,questdata['quests']),provisions=provisions)
  assert len(armor)>4000 and len(skills)==206 and len(decos)==251
  out.write_text(json.dumps(result,ensure_ascii=False,separators=(',',':'))+'\n');print('armor',len(armor),'weapons',len(weapons),'recipes',len(recipes),'material source items',len(sources),'bytes',out.stat().st_size)
 if __name__=='__main__':
