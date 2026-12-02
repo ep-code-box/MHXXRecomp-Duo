@@ -13,7 +13,7 @@ static inline const char *settings_text_ko(const char *english) {
         {"Distribution Palicoes", "배포 냥이"},
         {"DLC Palicoes are already in the save", "DLC 냥이가 이미 세이브에 있어요"},
         {"Add DLC1-DLC5 Palicoes (skills a normal Palico can't learn)", "DLC1~DLC5 냥이 넣기 (일반 냥이가 못 배우는 스킬)"},
-        {"Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.", "세이브에 있는 배포 냥이를 본뜬 레벨 1 냥이 5마리가 일반 냥이는 배울 수 없는 스킬(콜라보·이벤트 스킬)을 모두 나눠 가집니다. 다른 냥이에게 전수할 수 있어요. 타이틀에서는 세이브를 백업한 뒤 파일에, 게임 중에는 바로 고용 목록에 넣어요(저장하면 남아요)."},
+        {"Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.", "세이브에 있는 배포 냥이를 본뜬 레벨 1 냥이 5마리가 일반 냥이는 배울 수 없는 스킬(콜라보·이벤트 스킬)을 모두 나눠 가집니다. 다른 냥이에게 전수할 수 있어요. 특별 고용 목록에 넣어요(타이틀에서는 세이브를 백업한 뒤 파일에, 게임 중에는 바로). 동반자 고용 → 특별 고용으로 데려오세요."},
         {"Charm (only ones the game can make)", "호석 (게임에서 나올 수 있는 것만)"},
         {"Appraised from", "감정 전 부적"},
         {"Skill 1", "스킬 1"},

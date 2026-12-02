@@ -68,8 +68,9 @@ typedef struct { uint32_t at; int form; } LiveItems;  // the item box: form 0 pa
 static LiveBox live_box[4];
 static LiveItems live_items[4];
 static int nlive = -1, nitems;  // -1: not looked for (once a session)
+static uint32_t special_last;   // the special hire list in memory, once found in a character's session
 void saveedit_title_seen(uint8_t state) {
-    nlive = -1, nitems = 0;  // (back on the title: another character may be loaded next)
+    nlive = -1, nitems = 0, special_last = 0;  // (back on the title: another character may be loaded next)
     SDL_SetAtomicInt(&title_state, state);
     SDL_SetAtomicU32(&title_ms, (uint32_t)(SDL_GetTicks() | 1));
 }
@@ -400,6 +401,9 @@ static bool zero(const uint8_t *p, uint32_t n) {
     return true;
 }
 
+#define SPECIAL 0x2au
+#define SPECIAL_SLOTS 50u
+static bool is_dlc_name(const uint8_t *c) { return !memcmp(c, "DLC", 3) && c[3] >= '1' && c[3] <= '9' && !c[4]; }
 static int count_dlc_palicos(void);
 static bool committed(uint32_t g, uint32_t n);
 int saveedit_dlc_palicos_present(void) {  // (the menu asks every frame: the file is read again at most every 2 s)
@@ -417,51 +421,38 @@ static int count_dlc_palicos(void) {
     int n = 0;
     for (uint32_t i = 0; i < CAT_SLOTS; i++) {
         const uint8_t *c = s + base + CATS + CAT_SIZE * i;
-        if (!memcmp(c, "DLC", 3) && c[3] >= '1' && c[3] <= '9' && !c[4]) n++;
+        if (is_dlc_name(c)) n++;
     }
+    for (uint32_t i = 0; i < SPECIAL_SLOTS; i++)
+        if (is_dlc_name(s + 36 + SPECIAL + CAT_SIZE * i)) n++;
     free(s);
     return n;
 }
 
-// The DLC Palicoes, made in a Palico list (CAT_SLOTS records of CAT_SIZE) and Palico gear (GEAR_SLOTS of GEAR_SIZE)
-// laid out as in the save: from the save file, or copied out of the game's memory. NULL: done; else why not.
-static const char *dlc_plan(uint8_t *cats, uint8_t *gear, int *groups_out) {
+// The DLC Palicoes go into the special hire list (the save's shared part, body +0x2a: 50 records of CAT_SIZE, where
+// downloaded Palicoes wait to be hired), made from a distribution Palico there; the game hires them as its own.
+// list: SPECIAL_SLOTS records; next_id: the first Palico number not in use. NULL: done; else why not.
+static const char *special_plan(uint8_t *list, uint8_t next_id, int *groups_out) {
     const uint8_t *tmpl = NULL;
-    uint8_t next_id = 0;
-    int empty[CAT_SLOTS], nempty = 0;
-    bool have = false;
-    for (uint32_t i = 0; i < CAT_SLOTS; i++) {
-        const uint8_t *c = cats + CAT_SIZE * i;
-        if (!cat_used(c)) {
-            if (!c[0xE0]) empty[nempty++] = (int)i;
-            continue;
-        }
-        if (!memcmp(c, "DLC", 3) && c[3] >= '1' && c[3] <= '9') have = true;
+    int empty[SPECIAL_SLOTS], nempty = 0;
+    for (uint32_t i = 0; i < SPECIAL_SLOTS; i++) {
+        const uint8_t *c = list + CAT_SIZE * i;
+        if (!cat_used(c)) { empty[nempty++] = (int)i; continue; }
+        if (is_dlc_name(c)) return "특별 고용 목록에 이미 DLC 냥이가 있어요";
         if (c[0x5F] >= next_id) next_id = (uint8_t)(c[0x5F] + 1);
-        if (c[0xE0] == 0xA0 && c[0x5F] >= 100 && (!tmpl || (tmpl[0x24] && !c[0x24]))) tmpl = c;
+        if (!tmpl && c[0x5F] >= 100) tmpl = c;
     }
     int groups = (T.nspecial + PER_CAT - 1) / PER_CAT;
     *groups_out = groups;
-    if (have) return "이미 DLC 냥이가 있어요";
-    if (!tmpl) return "본뜰 배포 냥이가 세이브에 없어요";
-    if (nempty < groups) return "냥이 빈자리가 모자라요";
+    if (!tmpl) return "본뜰 배포 냥이가 특별 고용 목록에 없어요";
+    if (nempty < groups) return "특별 고용 목록에 빈자리가 모자라요";
     if (next_id + groups > 255) return "배포 번호가 모자라요";
     uint8_t pair[2] = {tmpl[0x48], tmpl[0x49]};
     for (int i = 0; i < T.nspecial; i++)
         if (T.special[i] == pair[0] || T.special[i] == pair[1]) return "본뜰 냥이의 고유 스킬이 겹쳐요";
-    uint32_t free_gear[8];
-    int nfree = 0;
-    for (uint32_t i = 0; i < GEAR_SLOTS && nfree < groups; i++)
-        if (zero(gear + GEAR_SIZE * i, GEAR_SIZE)) free_gear[nfree++] = i;
-    if (nfree < groups) return "냥이 장비 빈칸이 모자라요";
-    uint8_t t[CAT_SIZE];
-    memcpy(t, tmpl, CAT_SIZE);
-    uint16_t weapon_ix = rd16(t + 0x100);
-    uint8_t weapon[GEAR_SIZE];
-    memcpy(weapon, gear + GEAR_SIZE * (weapon_ix < GEAR_SLOTS ? weapon_ix : 0), GEAR_SIZE);
     for (int j = 0; j < groups; j++) {
         uint8_t c[CAT_SIZE];
-        memcpy(c, t, CAT_SIZE);
+        memcpy(c, tmpl, CAT_SIZE);
         memset(c, 0, 32);
         snprintf((char *)c, 32, "DLC%d", j + 1);
         int k = 0;
@@ -469,15 +460,16 @@ static const char *dlc_plan(uint8_t *cats, uint8_t *gear, int *groups_out) {
         for (int i = j * PER_CAT; i < T.nspecial && i < (j + 1) * PER_CAT; i++) c[0x48 + k++] = (uint8_t)T.special[i];
         c[0x57] = (uint8_t)k;
         while (k < 12) c[0x48 + k++] = 96;
-        memset(c + 0x30, 0, 8);  // (nothing equipped: the player picks)
         c[0x5F] = (uint8_t)(next_id + j);
-        uint32_t gi = free_gear[j];
-        memcpy(gear + GEAR_SIZE * gi, weapon, GEAR_SIZE);
-        c[0x100] = (uint8_t)gi, c[0x101] = (uint8_t)(gi >> 8);
-        c[0x102] = c[0x103] = c[0x104] = c[0x105] = 0xff;
-        memcpy(cats + CAT_SIZE * empty[j], c, CAT_SIZE);
+        memcpy(list + CAT_SIZE * empty[j], c, CAT_SIZE);
     }
     return NULL;
+}
+static uint8_t hired_next_id(const uint8_t *cats) {  // (the hired Palicoes' numbers, so the new ones don't repeat one)
+    uint8_t next = 0;
+    for (uint32_t i = 0; i < CAT_SLOTS; i++)
+        if (cat_used(cats + CAT_SIZE * i) && cats[CAT_SIZE * i + 0x5F] >= next) next = (uint8_t)(cats[CAT_SIZE * i + 0x5F] + 1);
+    return next;
 }
 
 bool saveedit_add_dlc_palicos(char *msg, int size) {
@@ -490,14 +482,14 @@ bool saveedit_add_dlc_palicos(char *msg, int size) {
     uint8_t *out = malloc(SAVE_SIZE);
     memcpy(out, s, SAVE_SIZE);
     int groups = 0;
-    const char *why = dlc_plan(out + base + CATS, out + base + GEAR, &groups);
+    const char *why = special_plan(out + 36 + SPECIAL, hired_next_id(out + base + CATS), &groups);
     if (why) {
         snprintf(msg, size, "%s", why);
         free(s), free(out);
         return false;
     }
     bool ok = write_save(s, out, msg, size);
-    if (ok) snprintf(msg, size, "DLC1~DLC%d 냥이를 넣었어요 (스킬 %d개). 이제 CONTINUE로 들어가세요", groups, T.nspecial);
+    if (ok) snprintf(msg, size, "DLC1~DLC%d 냥이를 특별 고용 목록에 넣었어요 (스킬 %d개). 게임에서 동반자 고용 → 특별 고용으로 데려오세요", groups, T.nspecial);
     free(s), free(out);
     return ok;
 }
@@ -744,31 +736,33 @@ bool saveedit_live_add_items(const int *ids, const int *counts, int n, char *msg
     return added > 0;
 }
 
-// ---- DLC Palicoes into the game's memory, for a character in play
+// ---- DLC Palicoes into the special hire list in the game's memory, for a character in play
 //
-// The Palico gear is in the equipment box's object (global 0x1a78488: after the 2000 box entries, 1000 more of the
-// same 0x2c bytes from +0x157dc, a 4-byte header then the file's 36). The Palico list is found in the heap by the
-// save's first Palico (its first 0x60 bytes: name, skills, number), then checked against every saved Palico at a
-// distance of 324..420 bytes; it is only written when the records match the file whole (no other fields between).
-typedef struct { const uint8_t *file; int k0, used; uint32_t at, stride; } CatSearch;
-static bool cat_part(const uint8_t *p, const uint8_t *e, void *arg) {
-    CatSearch *q = arg;
-    const uint8_t *needle = q->file + CAT_SIZE * q->k0;
-    while (p + 0x60 <= e && !q->at) {
-        const uint8_t *h = memmem(p, (size_t)(e - p), needle, 0x60);
+// In memory a Palico is an object of 1376 bytes (class mark 0x01969a84 first), the special hire list 50 of them in a
+// row. Inside one: the save record's bytes 0x20..0xff as they are at +0x220 (+0x240 for 0x20), the name (the record's
+// first 32) at +0x514; the rest (gear, colours, the stats the game works out) its own. The list is found by the save's
+// first special Palico (its 0x20..0xff) and checked against all 50 records; a new Palico is the model's object copied
+// whole, then given its name and those bytes.
+#define POBJ 1376u
+#define POBJ_DATA 0x220u
+#define POBJ_NAME 0x514u
+typedef struct { const uint8_t *file; uint32_t at; } SpecialSearch;
+static bool special_matches(uint32_t g, const uint8_t *file) {
+    if (!committed(g, POBJ * SPECIAL_SLOTS)) return false;
+    for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+        const uint8_t *f = file + CAT_SIZE * k;
+        uint32_t o = g + POBJ * k;
+        if (memcmp(G2H(o + POBJ_DATA + 0x20), f + 0x20, 0xe0) || memcmp(G2H(o + POBJ_NAME), f, 32)) return false;
+    }
+    return true;
+}
+static bool special_part(const uint8_t *p, const uint8_t *e, void *arg) {
+    SpecialSearch *q = arg;
+    while (p + 0xe0 <= e && !q->at) {
+        const uint8_t *h = memmem(p, (size_t)(e - p), q->file + 0x20, 0xe0);
         if (!h) break;
-        for (uint32_t st = CAT_SIZE; st <= 420 && !q->at; st += 4) {
-            uint32_t hg = H2G(h);
-            if (hg < st * (uint32_t)q->k0) continue;
-            uint32_t g = hg - st * (uint32_t)q->k0;
-            if (!committed(g, st * CAT_SLOTS)) continue;
-            int whole = 0;
-            for (uint32_t i = 0; i < CAT_SLOTS; i++) {
-                const uint8_t *f = q->file + CAT_SIZE * i;
-                if (cat_used(f) && !memcmp(G2H(g + st * i), f, CAT_SIZE)) whole++;
-            }
-            if (whole * 10 >= q->used * 8) q->at = g, q->stride = st;
-        }
+        uint32_t g = H2G(h) - (POBJ_DATA + 0x20);
+        if (H2G(h) >= POBJ_DATA + 0x20 && special_matches(g, q->file)) q->at = g;
         p = h + 1;
     }
     return !q->at;
@@ -779,49 +773,53 @@ bool saveedit_live_add_dlc_palicos(char *msg, int size) {
     uint32_t base;
     uint8_t *s = read_save(&base, msg, size);
     if (!s) return false;
-    const uint8_t *fcats = s + base + CATS, *fgear = s + base + GEAR;
-    // the gear: in the box's object, checked against the file
-    uint32_t owner = LD32(0x1a78488u), gg = 0;
-    if (owner >= HEAP_BASE && committed(owner, 0x157dc + 0x2c * GEAR_SLOTS)) {
-        int same = 0, filled = 0;
-        for (uint32_t i = 0; i < GEAR_SLOTS; i++) {
-            const uint8_t *f = fgear + GEAR_SIZE * i;
-            if (zero(f, GEAR_SIZE)) continue;
-            filled++;
-            same += !memcmp(G2H(owner + 0x157dc + 4 + 0x2c * i), f, GEAR_SIZE);
-        }
-        LOG("[saveedit] the game's Palico gear at %#x: %d of %d entries as saved\n", owner + 0x157dc + 4, same, filled);
-        if (filled && same * 10 >= filled * 8) gg = owner + 0x157dc + 4;
+    // (where it was found before, while still a row of Palico objects: what was put there since differs from the file)
+    uint32_t last = special_last;
+    SpecialSearch q = {s + 36 + SPECIAL, 0};
+    if (last && committed(last, POBJ * SPECIAL_SLOTS)) {
+        bool rows = true;
+        for (uint32_t k = 0; k < SPECIAL_SLOTS && rows; k++) rows = LD32(last + POBJ * k) == LD32(last);
+        if (rows && !memcmp(G2H(last + POBJ_NAME), q.file, 32)) q.at = last;
     }
-    CatSearch q = {fcats, -1, 0, 0, 0};
-    for (uint32_t i = 0; i < CAT_SLOTS; i++)
-        if (cat_used(fcats + CAT_SIZE * i)) { q.used++; if (q.k0 < 0) q.k0 = (int)i; }
-    if (gg && q.k0 >= 0) heap_parts(cat_part, &q);
-    LOG("[saveedit] the game's Palico list: %#x, %u bytes apart (%d saved Palicoes)\n", q.at, q.stride, q.used);
-    free(s);
-    if (!gg || !q.at) {
-        snprintf(msg, size, "게임 메모리에서 냥이 %s을(를) 찾지 못했어요. 게임에서 저장한 뒤 다시 해 주세요", !gg ? "장비" : "목록");
+    if (!q.at && cat_used(q.file)) heap_parts(special_part, &q);
+    if (q.at) special_last = q.at;
+    LOG("[saveedit] the game's special hire list: %#x\n", q.at);
+    if (!q.at) {
+        snprintf(msg, size, "게임 메모리에서 특별 고용 목록을 찾지 못했어요. 게임에서 저장한 뒤 다시 해 주세요");
+        free(s);
         return false;
     }
-    // the plan on copies of the memory, then only what changed written back
-    uint8_t *cats = malloc(CAT_SIZE * CAT_SLOTS), *gear = malloc(GEAR_SIZE * GEAR_SLOTS);
-    uint8_t *cats0 = malloc(CAT_SIZE * CAT_SLOTS), *gear0 = malloc(GEAR_SIZE * GEAR_SLOTS);
-    for (uint32_t i = 0; i < CAT_SLOTS; i++) memcpy(cats + CAT_SIZE * i, G2H(q.at + q.stride * i), CAT_SIZE);
-    for (uint32_t i = 0; i < GEAR_SLOTS; i++) memcpy(gear + GEAR_SIZE * i, G2H(gg + 0x2c * i), GEAR_SIZE);
-    memcpy(cats0, cats, CAT_SIZE * CAT_SLOTS), memcpy(gear0, gear, GEAR_SIZE * GEAR_SLOTS);
+    // the list as records (the memory's name and 0x20..0xff, the file's rest), the plan on it, then the objects
+    uint8_t *list = malloc(CAT_SIZE * SPECIAL_SLOTS), *before = malloc(CAT_SIZE * SPECIAL_SLOTS);
+    int model = -1;
+    for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+        uint8_t *c = list + CAT_SIZE * k;
+        uint32_t o = q.at + POBJ * k;
+        memcpy(c, q.file + CAT_SIZE * k, CAT_SIZE);
+        memcpy(c, G2H(o + POBJ_NAME), 32);
+        memcpy(c + 0x20, G2H(o + POBJ_DATA + 0x20), 0xe0);
+        if (model < 0 && cat_used(c) && c[0x5F] >= 100) model = (int)k;  // (special_plan's model: the same one)
+    }
+    memcpy(before, list, CAT_SIZE * SPECIAL_SLOTS);
     int groups = 0;
-    const char *why = dlc_plan(cats, gear, &groups);
-    int ncat = 0, ngear = 0;
+    const char *why = special_plan(list, hired_next_id(s + base + CATS), &groups);
     if (!why) {
-        for (uint32_t i = 0; i < GEAR_SLOTS; i++)
-            if (memcmp(gear + GEAR_SIZE * i, gear0 + GEAR_SIZE * i, GEAR_SIZE))
-                memcpy(G2H(gg + 0x2c * i), gear + GEAR_SIZE * i, GEAR_SIZE), ngear++;
-        for (uint32_t i = 0; i < CAT_SLOTS; i++)
-            if (memcmp(cats + CAT_SIZE * i, cats0 + CAT_SIZE * i, CAT_SIZE))
-                memcpy(G2H(q.at + q.stride * i), cats + CAT_SIZE * i, CAT_SIZE), ncat++;
-        LOG("[saveedit] DLC Palicoes in memory: %d Palicoes, %d gear entries\n", ncat, ngear);
-        snprintf(msg, size, "DLC1~DLC%d 냥이를 넣었어요 (스킬 %d개). 고용 창에서 보세요 (저장하면 남아요)", groups, T.nspecial);
+        uint8_t *obj = malloc(POBJ);
+        memcpy(obj, G2H(q.at + POBJ * (uint32_t)model), POBJ);
+        int n = 0;
+        for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+            const uint8_t *c = list + CAT_SIZE * k;
+            if (!memcmp(c, before + CAT_SIZE * k, CAT_SIZE)) continue;
+            uint32_t o = q.at + POBJ * k;
+            memcpy(G2H(o), obj, POBJ);
+            memcpy(G2H(o + POBJ_NAME), c, 32);
+            memcpy(G2H(o + POBJ_DATA + 0x20), c + 0x20, 0xe0);
+            n++;
+        }
+        free(obj);
+        LOG("[saveedit] %d DLC Palicoes put in the special hire list (model: entry %d)\n", n, model);
+        snprintf(msg, size, "DLC1~DLC%d 냥이를 특별 고용 목록에 넣었어요 (스킬 %d개). 동반자 고용 → 특별 고용으로 데려오세요 (저장하면 남아요)", groups, T.nspecial);
     } else snprintf(msg, size, "%s", why);
-    free(cats), free(gear), free(cats0), free(gear0);
+    free(list), free(before), free(s);
     return !why;
 }

@@ -781,8 +781,8 @@ int progress_hub() { return g_hub; }
 std::string armor_key(int part, int id) { return "a:" + std::to_string(part) + ":" + std::to_string(id); }
 std::string deco_key(int id) { return "d:" + std::to_string(id); }
 static std::string hub_name(int level) {
-    if (level <= 7) return "집회소 " + std::to_string(level) + "★";
-    return "집회소 G" + std::to_string(level - 7) + "★";
+    if (level <= 7) return "집회소 " + std::to_string(level) + "성";
+    return "집회소 G" + std::to_string(level - 7) + "성";
 }
 std::string unlock_text(const std::string &key, int village, int hub) {
     if (!g_recipe.count(key)) return "제작법 없음";
@@ -793,7 +793,7 @@ std::string unlock_text(const std::string &key, int village, int hub) {
     for (int x = std::max(1, hub); x <= 13 && !h; x++)
         if (reachable(key, village, x)) h = x;
     std::string out;
-    if (v) out = "마을 " + std::to_string(v) + "★";
+    if (v) out = "마을 " + std::to_string(v) + "성";
     if (h) out += (out.empty() ? "" : " 또는 ") + hub_name(h);
     return out.empty() ? "더 진행한 뒤" : out + "부터";
 }

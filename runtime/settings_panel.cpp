@@ -1246,7 +1246,7 @@ void tool_rows(std::vector<Row> &r) {
                saveedit_add_dlc_palicos(msg, sizeof msg);
                tool_message = msg;
            },
-           (title || live) && have == 0);
+           (title && have == 0) || live);
     r.back().help = tr("Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.");
     header(r, "tools.charm", tr("Charm (only ones the game can make)"));
     CharmDraft &c = charm;
@@ -1381,7 +1381,7 @@ const std::vector<SimPick> &sim_picks() {
         return order(sim::skill(a.tree)->name) < order(sim::skill(b.tree)->name);
     });
     std::sort(rest.begin(), rest.end(), [](const SimPick &a, const SimPick &b) { return a.label < b.label; });
-    for (auto &x : common) x.label = "★ " + x.label;
+    for (auto &x : common) x.label = "* " + x.label;
     list = common;
     list.insert(list.end(), rest.begin(), rest.end());
     return list;
@@ -1420,9 +1420,9 @@ void sim_rows(std::vector<Row> &r) {
     });
     r.back().help = "무기를 바꾸면 그 무기의 추천 스킬로 목표가 채워져요. 아래에서 빼거나 바꾸세요.";
     int pv = sim::progress_village(), ph = sim::progress_hub();
-    auto hub_star = [](int h) { return h <= 7 ? std::to_string(h) + "★" : "G" + std::to_string(h - 7) + "★"; };
+    auto hub_star = [](int h) { return h <= 7 ? std::to_string(h) + "성" : "G" + std::to_string(h - 7) + "성"; };
     add_choice(r, "sim.range", "장비", u.range,
-               {pv ? "지금 만들 수 있는 것 (마을 " + std::to_string(pv) + "★ · 집회소 " + hub_star(std::max(1, ph)) + ")" : "지금 만들 수 있는 것", "전체 (G급까지)"},
+               {pv ? "지금 만들 수 있는 것 (마을 " + std::to_string(pv) + "성 · 집회소 " + hub_star(std::max(1, ph)) + ")" : "지금 만들 수 있는 것", "전체 (G급까지)"},
                [](int v) { sim_ui.range = v; });
     header(r, "sim.targets", "목표 스킬");
     for (size_t i = 0; i < u.targets.size(); i++) {
@@ -1446,7 +1446,7 @@ void sim_rows(std::vector<Row> &r) {
         });
         r.back().title = shown;
     }
-    names = {"고르기 (★ 자주 쓰는 스킬)"};
+    names = {"고르기 (* 자주 쓰는 스킬)"};
     std::vector<SimPick> picks{{0, 0, ""}};
     for (auto &x : sim_picks()) {
         bool have = false;
