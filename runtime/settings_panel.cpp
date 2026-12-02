@@ -1230,23 +1230,23 @@ std::vector<int> skill_values(const SaveEditSkill &k) {
     return v;
 }
 void tool_rows(std::vector<Row> &r) {
-    bool ready = saveedit_ready(), title = saveedit_at_title();
+    bool ready = saveedit_ready(), title = saveedit_at_title(), live = !title && saveedit_in_game();
     if (!ready) {
         action(r, "tools.none", tr("The game's tables could not be read"), []() {});
         return;
     }
-    if (!title)
+    if (!title && !live)
         action(r, "tools.title", tr("Go back to the title screen (before choosing a save) to use these"), []() {});
     if (!tool_message.empty()) action(r, "tools.message", tool_message, []() {});
     header(r, "tools.palico", tr("Distribution Palicoes"));
-    int have = title ? saveedit_dlc_palicos_present() : -1;
+    int have = title || live ? saveedit_dlc_palicos_present() : -1;
     action(r, "tools.dlc", tr(have > 0 ? "DLC Palicoes are already in the save" : "Add DLC1-DLC5 Palicoes (skills a normal Palico can't learn)"),
            []() {
                char msg[512];
                saveedit_add_dlc_palicos(msg, sizeof msg);
                tool_message = msg;
            },
-           title && have == 0);
+           (title || live) && have == 0);
     r.back().help = tr("Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.");
     header(r, "tools.charm", tr("Charm (only ones the game can make)"));
     CharmDraft &c = charm;
@@ -1305,7 +1305,7 @@ void tool_rows(std::vector<Row> &r) {
                saveedit_add_charm(charm.src, charm.first, charm.v1, charm.second, charm.v2, charm.slots, msg, sizeof msg);
                tool_message = msg;
            },
-           title && !slot_list.empty());
+           (title || live) && !slot_list.empty());
     r.back().help = tr("Only choices the game's own charm appraisal can produce are offered (its tables and its slot odds). The save is backed up first.");
 }
 // The Build simulator tab (simbuilder.cpp): the skills wanted -> armor, decorations, a charm; the result goes to

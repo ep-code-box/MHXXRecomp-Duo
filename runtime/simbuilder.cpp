@@ -618,8 +618,25 @@ void run(Options o) {
         if (a.new_armor != b.new_armor) return a.new_armor < b.new_armor;
         return a.changed < b.changed;
     });
-    if (found.size() > 5) found.resize(5);
-    status = found.empty() ? "후보를 찾지 못했어요" : found[0].missing ? "목표를 다 채우는 조합은 없어요. 가까운 순서예요" : "후보 " + std::to_string(found.size()) + "개";
+    // Only builds that meet every target; when none does, which targets the nearest one falls short of
+    if (!found.empty() && found[0].missing) {
+        calculate(found[0].build, totals);
+        std::string short_of;
+        for (auto &t : o.targets) {
+            if (totals[t.tree] >= t.at) continue;
+            const Skill *k = skill(t.tree);
+            std::string name = k ? k->name : std::to_string(t.tree);
+            if (k)
+                for (auto &x : k->tiers)
+                    if (x.at == t.at) name = x.name;
+            short_of += (short_of.empty() ? "" : ", ") + name + " " + std::to_string(std::max(0, totals[t.tree])) + "/" + std::to_string(t.at);
+        }
+        found.clear();
+        status = "목표를 다 채우는 조합이 없어요. 가장 가까운 조합도 " + short_of + " — 목표를 빼거나 낮추고, 장비를 \"전체\"로 바꿔 보세요";
+    } else {
+        if (found.size() > 5) found.resize(5);
+        status = found.empty() ? "후보를 찾지 못했어요" : "후보 " + std::to_string(found.size()) + "개";
+    }
     std::lock_guard<std::mutex> l(g_lock);
     g_results = std::move(found);
     g_status = status;

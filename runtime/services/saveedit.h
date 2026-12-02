@@ -32,6 +32,7 @@ uint8_t *saveedit_read_character(uint32_t *base);
 // box, decorations (item ids, how many) into the item box, to wear right away; saving keeps them
 bool saveedit_in_game(void);
 bool saveedit_live_add_charm(int src, int first, int v1, int second, int v2, int slots, char *msg, int size);
+bool saveedit_live_add_dlc_palicos(char *msg, int size);
 bool saveedit_live_add_items(const int *ids, const int *counts, int n, char *msg, int size);  // the save file (malloc'd, 0x481dac bytes) and the character in use, or NULL
 
 #ifdef __cplusplus

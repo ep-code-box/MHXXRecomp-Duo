@@ -401,6 +401,7 @@ static bool zero(const uint8_t *p, uint32_t n) {
 }
 
 static int count_dlc_palicos(void);
+static bool committed(uint32_t g, uint32_t n);
 int saveedit_dlc_palicos_present(void) {  // (the menu asks every frame: the file is read again at most every 2 s)
     static uint32_t at;
     static int last = -1;
@@ -422,15 +423,9 @@ static int count_dlc_palicos(void) {
     return n;
 }
 
-bool saveedit_add_dlc_palicos(char *msg, int size) {
-    if (!saveedit_at_title()) { snprintf(msg, size, "타이틀 메인 메뉴(CONTINUE 누르기 전)에서만 할 수 있어요"); return false; }
-    if (!saveedit_ready()) { snprintf(msg, size, "게임 표를 읽지 못했어요"); return false; }
-    uint32_t base;
-    uint8_t *s = read_save(&base, msg, size);
-    if (!s) return false;
-    uint8_t *out = malloc(SAVE_SIZE);
-    memcpy(out, s, SAVE_SIZE);
-    uint8_t *cats = out + base + CATS, *gear = out + base + GEAR;
+// The DLC Palicoes, made in a Palico list (CAT_SLOTS records of CAT_SIZE) and Palico gear (GEAR_SLOTS of GEAR_SIZE)
+// laid out as in the save: from the save file, or copied out of the game's memory. NULL: done; else why not.
+static const char *dlc_plan(uint8_t *cats, uint8_t *gear, int *groups_out) {
     const uint8_t *tmpl = NULL;
     uint8_t next_id = 0;
     int empty[CAT_SLOTS], nempty = 0;
@@ -446,24 +441,19 @@ bool saveedit_add_dlc_palicos(char *msg, int size) {
         if (c[0xE0] == 0xA0 && c[0x5F] >= 100 && (!tmpl || (tmpl[0x24] && !c[0x24]))) tmpl = c;
     }
     int groups = (T.nspecial + PER_CAT - 1) / PER_CAT;
-    const char *why = have ? "이미 DLC 냥이가 있어요" : !tmpl ? "본뜰 배포 냥이가 세이브에 없어요"
-                    : nempty < groups ? "냥이 빈자리가 모자라요" : next_id + groups > 255 ? "배포 번호가 모자라요" : NULL;
-    uint8_t pair[2];
-    if (!why) {
-        pair[0] = tmpl[0x48], pair[1] = tmpl[0x49];
-        for (int i = 0; i < T.nspecial; i++)
-            if (T.special[i] == pair[0] || T.special[i] == pair[1]) why = "본뜰 냥이의 고유 스킬이 겹쳐요";
-    }
+    *groups_out = groups;
+    if (have) return "이미 DLC 냥이가 있어요";
+    if (!tmpl) return "본뜰 배포 냥이가 세이브에 없어요";
+    if (nempty < groups) return "냥이 빈자리가 모자라요";
+    if (next_id + groups > 255) return "배포 번호가 모자라요";
+    uint8_t pair[2] = {tmpl[0x48], tmpl[0x49]};
+    for (int i = 0; i < T.nspecial; i++)
+        if (T.special[i] == pair[0] || T.special[i] == pair[1]) return "본뜰 냥이의 고유 스킬이 겹쳐요";
     uint32_t free_gear[8];
     int nfree = 0;
-    for (uint32_t i = 0; !why && i < GEAR_SLOTS && nfree < groups; i++)
+    for (uint32_t i = 0; i < GEAR_SLOTS && nfree < groups; i++)
         if (zero(gear + GEAR_SIZE * i, GEAR_SIZE)) free_gear[nfree++] = i;
-    if (!why && nfree < groups) why = "냥이 장비 빈칸이 모자라요";
-    if (why) {
-        snprintf(msg, size, "%s", why);
-        free(s), free(out);
-        return false;
-    }
+    if (nfree < groups) return "냥이 장비 빈칸이 모자라요";
     uint8_t t[CAT_SIZE];
     memcpy(t, tmpl, CAT_SIZE);
     uint16_t weapon_ix = rd16(t + 0x100);
@@ -487,6 +477,25 @@ bool saveedit_add_dlc_palicos(char *msg, int size) {
         c[0x102] = c[0x103] = c[0x104] = c[0x105] = 0xff;
         memcpy(cats + CAT_SIZE * empty[j], c, CAT_SIZE);
     }
+    return NULL;
+}
+
+bool saveedit_add_dlc_palicos(char *msg, int size) {
+    if (saveedit_in_game() && !saveedit_at_title()) return saveedit_live_add_dlc_palicos(msg, size);
+    if (!saveedit_at_title()) { snprintf(msg, size, "타이틀 메인 메뉴(CONTINUE 누르기 전)에서만 할 수 있어요"); return false; }
+    if (!saveedit_ready()) { snprintf(msg, size, "게임 표를 읽지 못했어요"); return false; }
+    uint32_t base;
+    uint8_t *s = read_save(&base, msg, size);
+    if (!s) return false;
+    uint8_t *out = malloc(SAVE_SIZE);
+    memcpy(out, s, SAVE_SIZE);
+    int groups = 0;
+    const char *why = dlc_plan(out + base + CATS, out + base + GEAR, &groups);
+    if (why) {
+        snprintf(msg, size, "%s", why);
+        free(s), free(out);
+        return false;
+    }
     bool ok = write_save(s, out, msg, size);
     if (ok) snprintf(msg, size, "DLC1~DLC%d 냥이를 넣었어요 (스킬 %d개). 이제 CONTINUE로 들어가세요", groups, T.nspecial);
     free(s), free(out);
@@ -494,6 +503,7 @@ bool saveedit_add_dlc_palicos(char *msg, int size) {
 }
 
 bool saveedit_add_charm(int k, int first, int v1, int second, int v2, int slots, char *msg, int size) {
+    if (saveedit_in_game() && !saveedit_at_title()) return saveedit_live_add_charm(k, first, v1, second, v2, slots, msg, size);
     if (!saveedit_at_title()) { snprintf(msg, size, "타이틀 메인 메뉴(CONTINUE 누르기 전)에서만 할 수 있어요"); return false; }
     int kinds[4];
     int mask = saveedit_charm_slots(k, first, v1, second, v2, kinds);
@@ -732,4 +742,86 @@ bool saveedit_live_add_items(const int *ids, const int *counts, int n, char *msg
     LOG("[saveedit] %d decoration kinds put in the item box (%d cop%s)\n", added, nitems, nitems == 1 ? "y" : "ies");
     snprintf(msg, size, "장식주 %d종을 아이템 상자에 넣었어요. 바로 장식할 수 있어요 (저장하면 남아요)", added);
     return added > 0;
+}
+
+// ---- DLC Palicoes into the game's memory, for a character in play
+//
+// The Palico gear is in the equipment box's object (global 0x1a78488: after the 2000 box entries, 1000 more of the
+// same 0x2c bytes from +0x157dc, a 4-byte header then the file's 36). The Palico list is found in the heap by the
+// save's first Palico (its first 0x60 bytes: name, skills, number), then checked against every saved Palico at a
+// distance of 324..420 bytes; it is only written when the records match the file whole (no other fields between).
+typedef struct { const uint8_t *file; int k0, used; uint32_t at, stride; } CatSearch;
+static bool cat_part(const uint8_t *p, const uint8_t *e, void *arg) {
+    CatSearch *q = arg;
+    const uint8_t *needle = q->file + CAT_SIZE * q->k0;
+    while (p + 0x60 <= e && !q->at) {
+        const uint8_t *h = memmem(p, (size_t)(e - p), needle, 0x60);
+        if (!h) break;
+        for (uint32_t st = CAT_SIZE; st <= 420 && !q->at; st += 4) {
+            uint32_t hg = H2G(h);
+            if (hg < st * (uint32_t)q->k0) continue;
+            uint32_t g = hg - st * (uint32_t)q->k0;
+            if (!committed(g, st * CAT_SLOTS)) continue;
+            int whole = 0;
+            for (uint32_t i = 0; i < CAT_SLOTS; i++) {
+                const uint8_t *f = q->file + CAT_SIZE * i;
+                if (cat_used(f) && !memcmp(G2H(g + st * i), f, CAT_SIZE)) whole++;
+            }
+            if (whole * 10 >= q->used * 8) q->at = g, q->stride = st;
+        }
+        p = h + 1;
+    }
+    return !q->at;
+}
+bool saveedit_live_add_dlc_palicos(char *msg, int size) {
+    if (!saveedit_in_game()) { snprintf(msg, size, "게임에 들어간 뒤(마을에서) 할 수 있어요"); return false; }
+    if (!saveedit_ready()) { snprintf(msg, size, "게임 표를 읽지 못했어요"); return false; }
+    uint32_t base;
+    uint8_t *s = read_save(&base, msg, size);
+    if (!s) return false;
+    const uint8_t *fcats = s + base + CATS, *fgear = s + base + GEAR;
+    // the gear: in the box's object, checked against the file
+    uint32_t owner = LD32(0x1a78488u), gg = 0;
+    if (owner >= HEAP_BASE && committed(owner, 0x157dc + 0x2c * GEAR_SLOTS)) {
+        int same = 0, filled = 0;
+        for (uint32_t i = 0; i < GEAR_SLOTS; i++) {
+            const uint8_t *f = fgear + GEAR_SIZE * i;
+            if (zero(f, GEAR_SIZE)) continue;
+            filled++;
+            same += !memcmp(G2H(owner + 0x157dc + 4 + 0x2c * i), f, GEAR_SIZE);
+        }
+        LOG("[saveedit] the game's Palico gear at %#x: %d of %d entries as saved\n", owner + 0x157dc + 4, same, filled);
+        if (filled && same * 10 >= filled * 8) gg = owner + 0x157dc + 4;
+    }
+    CatSearch q = {fcats, -1, 0, 0, 0};
+    for (uint32_t i = 0; i < CAT_SLOTS; i++)
+        if (cat_used(fcats + CAT_SIZE * i)) { q.used++; if (q.k0 < 0) q.k0 = (int)i; }
+    if (gg && q.k0 >= 0) heap_parts(cat_part, &q);
+    LOG("[saveedit] the game's Palico list: %#x, %u bytes apart (%d saved Palicoes)\n", q.at, q.stride, q.used);
+    free(s);
+    if (!gg || !q.at) {
+        snprintf(msg, size, "게임 메모리에서 냥이 %s을(를) 찾지 못했어요. 게임에서 저장한 뒤 다시 해 주세요", !gg ? "장비" : "목록");
+        return false;
+    }
+    // the plan on copies of the memory, then only what changed written back
+    uint8_t *cats = malloc(CAT_SIZE * CAT_SLOTS), *gear = malloc(GEAR_SIZE * GEAR_SLOTS);
+    uint8_t *cats0 = malloc(CAT_SIZE * CAT_SLOTS), *gear0 = malloc(GEAR_SIZE * GEAR_SLOTS);
+    for (uint32_t i = 0; i < CAT_SLOTS; i++) memcpy(cats + CAT_SIZE * i, G2H(q.at + q.stride * i), CAT_SIZE);
+    for (uint32_t i = 0; i < GEAR_SLOTS; i++) memcpy(gear + GEAR_SIZE * i, G2H(gg + 0x2c * i), GEAR_SIZE);
+    memcpy(cats0, cats, CAT_SIZE * CAT_SLOTS), memcpy(gear0, gear, GEAR_SIZE * GEAR_SLOTS);
+    int groups = 0;
+    const char *why = dlc_plan(cats, gear, &groups);
+    int ncat = 0, ngear = 0;
+    if (!why) {
+        for (uint32_t i = 0; i < GEAR_SLOTS; i++)
+            if (memcmp(gear + GEAR_SIZE * i, gear0 + GEAR_SIZE * i, GEAR_SIZE))
+                memcpy(G2H(gg + 0x2c * i), gear + GEAR_SIZE * i, GEAR_SIZE), ngear++;
+        for (uint32_t i = 0; i < CAT_SLOTS; i++)
+            if (memcmp(cats + CAT_SIZE * i, cats0 + CAT_SIZE * i, CAT_SIZE))
+                memcpy(G2H(q.at + q.stride * i), cats + CAT_SIZE * i, CAT_SIZE), ncat++;
+        LOG("[saveedit] DLC Palicoes in memory: %d Palicoes, %d gear entries\n", ncat, ngear);
+        snprintf(msg, size, "DLC1~DLC%d 냥이를 넣었어요 (스킬 %d개). 고용 창에서 보세요 (저장하면 남아요)", groups, T.nspecial);
+    } else snprintf(msg, size, "%s", why);
+    free(cats), free(gear), free(cats0), free(gear0);
+    return !why;
 }
