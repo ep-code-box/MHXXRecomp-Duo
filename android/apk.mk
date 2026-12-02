@@ -32,7 +32,24 @@ APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 # (the .bat tools of the SDK need the JDK, found through JAVA_HOME; on Linux and macOS they are shell scripts)
 BAT         := $(if $(wildcard $(BUILD_TOOLS)/d8.bat),.bat)
 SDK_ENV     := JAVA_HOME="$(call win_path,$(JDK))" PATH="$(JDK)/bin:$$PATH"
-APK_DEPS     = android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
+# The lower screen's dex data (android/res/raw/dex_*.json), made from YOUR game files by tools/build-companion-data.sh
+# at the first build and whenever a generator changes: the game's romfs, the Korean patch's (unzipped in game/ or
+# KOR_PATCH=...) and the MHGU database (mhgu.db, fetched once if missing). Private data: never commit or share it.
+DEX_ROMFS   := $(firstword $(wildcard game/romfs) $(GAME)/romfs)
+KOR_PATCH   ?= $(firstword $(wildcard game/0100C3800049C000/romfs game/*/0100C3800049C000/romfs $(GAME)/0100C3800049C000/romfs))
+MHGU_DB     ?= mhgu.db
+MHGU_DB_URL := https://github.com/gatheringhallstudios/MHGenDatabase/raw/develop/app/src/main/assets/databases/mhgu.db.zip
+DEX_DATA    := android/res/raw/dex_equipment.json
+DEX_GEN     := tools/build-companion-data.sh $(wildcard tools/build_dex_*.py tools/add_dex_*.py tools/import_*.py)
+$(MHGU_DB):
+	curl -fL -o $@.zip $(MHGU_DB_URL) && unzip -o -q $@.zip -d $(dir $@) && rm -f $@.zip
+$(DEX_DATA): $(DEX_GEN) | $(MHGU_DB)
+	@test -d "$(DEX_ROMFS)" || { echo "도감 자료: 게임 romfs가 없어요 (game/romfs)"; exit 1; }
+	@test -n "$(KOR_PATCH)" -a -d "$(KOR_PATCH)" || { echo "도감 자료: 한글패치를 game 폴더 안에 풀어 주세요 (game/0100C3800049C000/romfs), 또는 KOR_PATCH=경로"; exit 1; }
+	PY=$(PY) tools/build-companion-data.sh "$(DEX_ROMFS)" "$(KOR_PATCH)" "$(MHGU_DB)"
+	@touch $@
+
+APK_DEPS     = $(DEX_DATA) android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
                $(DRIVER_LIBS) android/apk.py $(wildcard extras/pipelines.list) $(LICENSE_TXT) $(BONUS)
 DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key-pass pass:android
 # (no --key-pass: the keystore's; apksigner would read a second line of the same file for it. No v4 signature: it only

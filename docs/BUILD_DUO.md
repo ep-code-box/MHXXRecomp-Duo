@@ -13,7 +13,7 @@
 |---|---|
 | ☐ **게임 파일** | 본인 스위치에서 뽑은 **몬스터헌터 더블크로스 Nintendo Switch Ver. 일본판 + 1.5.1 업데이트**가 합쳐진 `exefs` 폴더와 `romfs` 폴더. 뽑는 방법은 안내하지 않습니다. |
 | ☐ **한글패치** | `MHXX_NX_1.5_kor_v2.zip` (제작자가 배포하는 곳에서 받으세요) |
-| ☐ **MHGU 데이터베이스** | 도감 자료용. 아래 3단계에서 받습니다 (MIT 라이선스, 무료) |
+| ☐ **MHGU 데이터베이스** | 도감 자료용. 빌드할 때 자동으로 한 번 내려받습니다 (MIT 라이선스, 무료) |
 | ☐ **레트로이드 포켓 듀오** + USB-C 케이블 | 앱 설치용 |
 | ☐ **맥의 빈 공간 60GB 이상** | 게임 파일, 빌드 도구, 빌드 결과물 |
 | ☐ **시간 1~2시간** | 처음 한 번만. 대부분 기다리는 시간이에요 |
@@ -72,21 +72,18 @@ MHXXRecomp-Duo/
    └─ romfs/
 ```
 
-한글패치는 `MHXX_NX_1.5_kor_v2.zip`을 **아무 데나 풀어 두세요**(예: 다운로드 폴더). 풀면 안쪽에
-`0100C3800049C000/romfs` 폴더가 있어요. 이 `romfs` 폴더의 위치를 기억해 두세요.
+한글패치 `MHXX_NX_1.5_kor_v2.zip`은 **같은 `game` 폴더 안에 푸세요.** 그러면 이렇게 돼요.
 
----
-
-## 3. MHGU 데이터베이스 받기
-
-도감의 채집·출현 자료에 씁니다.
-
-```bash
-curl -L -o mhgu.db.zip https://github.com/gatheringhallstudios/MHGenDatabase/raw/develop/app/src/main/assets/databases/mhgu.db.zip
-unzip -o mhgu.db.zip
+```
+MHXXRecomp-Duo/
+└─ game/
+   ├─ exefs/
+   ├─ romfs/
+   └─ 0100C3800049C000/
+      └─ romfs/        ← 한글패치
 ```
 
-`MHXXRecomp-Duo` 폴더 안에 `mhgu.db`가 생기면 성공이에요.
+다른 곳에 풀었다면 4-3에서 앱을 빌드할 때 `KOR_PATCH=그_romfs_경로`를 붙이면 돼요.
 
 ---
 
@@ -107,21 +104,15 @@ make gen GAME=game PY=tools/venv/bin/python
 ```
 게임 코드를 다시 컴파일할 수 있게 바꿉니다. 맥 성능에 따라 **수십 분** 걸릴 수 있어요. 끝날 때까지 터미널을 닫지 마세요.
 
-### 4-3. 도감 자료 만들기
-아래 명령에서 `패치_romfs_경로`를 2단계에서 기억해 둔 한글패치 `romfs` 폴더로 바꾸세요.
-터미널에 폴더를 **끌어다 놓으면** 경로가 자동으로 들어가요.
-
-```bash
-source tools/venv/bin/activate
-tools/build-companion-data.sh game/romfs 패치_romfs_경로 mhgu.db
-```
-마지막에 `Companion data installed` 가 나오면 성공이에요.
-
-### 4-4. 앱 만들기
+### 4-3. 앱 만들기
 ```bash
 make PLATFORM=android ABI=arm64-v8a DEVICE=duo -j8
 ```
 처음에는 꽤 걸려요. 마지막 줄에 `apk: build-android/mhgurecomp.apk` 가 나오면 완성입니다.
+
+아래 화면 도감 자료도 이때 **알아서 만들어져요.** 처음 한 번은 게임 파일과 한글패치에서 자료를 뽑고, 채집·출현 자료용
+MHGU 데이터베이스(`mhgu.db`, MIT)를 한 번 내려받습니다. 업데이트로 자료 만드는 도구가 바뀌면 다음 빌드 때 다시 만들어요.
+만든 자료는 내 게임 파일에서 나온 것이니 올리거나 나누지 마세요.
 
 - `DEVICE`: **내 기기에 맞춘 최적화**예요. 기기의 CPU가 아는 명령어만 써서 게임 코드를 더 빠르게 만들어요.
 
@@ -170,7 +161,7 @@ D=/sdcard/Android/data/io.github.mhxxrecomp.app/files
 > 한글패치는 설정(− 와 + 동시에) → **안드로이드** → **모드 가져오기**에서 zip을 고르면 됩니다.
 
 ### 5-4. 다음에 업데이트할 때
-4-1 → (`git pull`) → 4-3 → 4-4 → 5-2만 하면 돼요. **앱을 지우지 말고 덮어 설치하세요.** 지우면 게임 파일과 세이브가 같이 지워집니다.
+4-1 → (`git pull`) → 4-3 → 5-2만 하면 돼요. **앱을 지우지 말고 덮어 설치하세요.** 지우면 게임 파일과 세이브가 같이 지워집니다.
 
 ---
 
@@ -209,11 +200,11 @@ D=/sdcard/Android/data/io.github.mhxxrecomp.app/files
 |---|---|
 | `make: command not found` | 1-2단계(`xcode-select --install`)를 다시 하세요. |
 | `no Android NDK in ...` | 1-3단계에서 **NDK (Side by side)**를 설치했는지, 4-1의 `ANDROID_HOME`을 넣었는지 확인. |
-| `No module named PIL` | 4-3의 `source tools/venv/bin/activate`를 먼저 했는지 확인. |
+| `No module named PIL` | 1-5의 파이썬 준비(`tools/venv`)를 했는지 확인. |
 | `adb: no devices` | 케이블 연결, USB 디버깅 켜기, 듀오 화면의 허용 창을 확인. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 다른 컴퓨터에서 만든 앱이 깔려 있는 경우예요. **세이브를 먼저 백업**한 뒤 지우고 다시 설치하세요. |
 | 앱이 "게임 파일이 없다"고 함 | 5-3에서 `data/exefs`, `data/romfs`가 제자리에 들어갔는지 확인. |
-| 도감이 비어 있거나 지도가 없음 | 4-3을 다시 하고 4-4, 5-2로 다시 설치. |
+| 도감이 비어 있거나 지도가 없음 | `android/res/raw/dex_equipment.json`을 지우고 4-3, 5-2로 다시 빌드·설치. |
 | PC 친구와 멀티가 안 됨 | 양쪽 `NET_VERSION`(원작 버전)과 **매칭 키**가 같은지 확인. 메뉴는 "근처의 친구와 놀기(로컬 플레이)". |
 
 이 포크의 문제는 **원작 저장소가 아니라** [이 포크의 Issues](https://github.com/ep-code-box/MHXXRecomp-Duo/issues)에 남겨 주세요.

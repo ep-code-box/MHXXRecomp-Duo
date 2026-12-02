@@ -32,8 +32,8 @@
 <sub>앱의 그리기 규칙과 공개본 데이터로 만든 재현 이미지입니다. 지도 그림은 각자의 게임 파일에서 추출되며 저장소에는 들어 있지 않습니다.</sub>
 
 **자료와 제약**
-- 도감 자료는 각자 **자기 게임 파일, 한글패치, [MHGU 데이터베이스](third_party/mhgu-database/SOURCE.txt)(MIT)**로 만듭니다:
-  `tools/build-companion-data.sh <romfs> <한글패치 romfs> <mhgu.db>`. 만든 JSON은 `.gitignore`로 빠지며 공유하지 마세요.
+- 도감 자료는 각자 **자기 게임 파일, 한글패치, [MHGU 데이터베이스](third_party/mhgu-database/SOURCE.txt)(MIT)**로 만듭니다.
+  안드로이드 빌드가 처음 한 번(그리고 자료 도구가 바뀔 때) 알아서 만들고, `mhgu.db`는 없으면 한 번 내려받습니다. 만든 JSON은 `.gitignore`로 빠지며 공유하지 마세요.
 - 출현·휴식 구역과 채집 확률은 MHGU 데이터라 MHXX와 다를 수 있고, 화면에 "MHGU 참고"로 표시합니다.
 - 구역별 머무는 시간은 게임 파일(`enemy\\map_info`)에서 직접 읽습니다. 육질·도구 효과는 MHGU 데이터베이스 값입니다.
 - 포인트 퀘스트의 포인트는 정산 아이템 판매가와 같다고 가정했습니다.
@@ -42,7 +42,7 @@
 **빌드**: 처음이라면 👉 **[따라 하기 빌드 안내서](docs/BUILD_DUO.md)** (도구 설치부터 듀오 설치까지 순서대로). 이미 익숙하면 요약:
 
 ```bash
-tools/build-companion-data.sh game/romfs <한글패치 romfs> <mhgu.db>
+# game/ 에 exefs·romfs, 한글패치는 game/0100C3800049C000/romfs (다른 곳이면 KOR_PATCH=경로)
 make PLATFORM=android ABI=arm64-v8a DEVICE=duo   # 기기별: duo, duo-lite, thor(베이스/프로/맥스), thor-lite
 ```
 

@@ -55,3 +55,7 @@ tools/texpack/realesrgan/
 /android/res/raw/dex_maps.json
 
 # Generated private display-name overlays
+
+# The MHGU database the Android build fetches for the dex (third_party/mhgu-database/SOURCE.txt)
+/mhgu.db
+/mhgu.db.zip
