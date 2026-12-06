@@ -55,6 +55,10 @@ final class DexHornView extends View {
                 if (n <= 0 || n > 200 || 8 + 5L * n > sc.length) throw new java.io.IOException("fueMusicScData");
                 int[][] s = new int[n][5];
                 for (int i = 0; i < n; i++) for (int k = 0; k < 5; k++) s[i][k] = sc[8 + 5 * i + k] & 255;
+                // (the table keeps a song's notes last first - as the game compares them with the notes played, latest
+                // first): turned round here into the order they are played
+                for (int[] song : s) { int len = 0; while (len < 4 && song[len] != 0) len++;
+                    for (int a = 0, b = len - 1; a < b; a++, b--) { int t = song[a]; song[a] = song[b]; song[b] = t; } }
                 String[] names = null;
                 try {
                     Map<Integer, String> font = DexText.fontMap(arc);
