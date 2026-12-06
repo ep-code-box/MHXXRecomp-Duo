@@ -28,6 +28,7 @@ import org.libsdl.app.SDLActivity;
 public class MHGUActivity extends SDLActivity {
     public static native long nativeDexQuest();
     public static native int nativeDexTown();
+    public static native boolean nativeDexKey();
     public static native String nativeDexShop();
     public static native String nativeDexTextPath(int table,boolean original);
     private DexCompanion dex;
@@ -35,12 +36,13 @@ public class MHGUActivity extends SDLActivity {
     // Both sticks pressed together: with one screen, the companion over the game (DexCompanion.toggle). The presses
     // still go to the game.
     private boolean leftStick, rightStick, toggled;
+    private static boolean keyOn() { try { return nativeDexKey(); } catch (UnsatisfiedLinkError e) { return true; } }  // (the port menu: L3+R3 on/off)
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         if (key == KeyEvent.KEYCODE_BUTTON_THUMBL || key == KeyEvent.KEYCODE_BUTTON_THUMBR) {
             boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
             if (key == KeyEvent.KEYCODE_BUTTON_THUMBL) leftStick = down; else rightStick = down;
-            if (leftStick && rightStick && !toggled) { toggled = true; if (dex != null) dex.toggle(); }
+            if (leftStick && rightStick && !toggled) { toggled = true; if (dex != null && keyOn()) dex.toggle(); }
             else if (!leftStick && !rightStick) toggled = false;
         }
         return super.dispatchKeyEvent(event);

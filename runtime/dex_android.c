@@ -4,6 +4,7 @@
 #include "rt.h"
 #include "game/addr.h"
 #include "romfs.h"
+#include "config.h"
 #include "shop_selection.h"
 #include <stdio.h>
 #include <unistd.h>
@@ -65,6 +66,10 @@ JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_na
     jintArray a = (*env)->NewIntArray(env, N);
     if (a) (*env)->SetIntArrayRegion(env, a, 0, N, out);
     return a;
+}
+JNIEXPORT jboolean JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexKey(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return g_config.android_overlay_key != 0;
 }
 JNIEXPORT jint JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexTown(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;

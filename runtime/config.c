@@ -97,6 +97,7 @@
     .bonus_content = 1,                                                                             \
     /* [Audio] */                                                                                   \
     .volume = 100,                                                                                  \
+    .android_overlay_key = 1,                                                                       \
     .mute_in_background = 0,                                                                        \
     /* [Voice] */                                                                                   \
     .voice_mode = 0,                                                                                \
@@ -750,6 +751,7 @@ const ConfigSetting g_settings[] = {
     {"Multiplayer", "Port", SET_INT, F(ldn_port), 0, 1, 65535, NULL, NULL, false, ERR_NET},
     {"Android", "SaveFolder", SET_TEXT, F(save_dir), sizeof g_config.save_dir, 0, 0, NULL, NULL, true, ERR_FOLDER},
     {"Android", "VulkanDriver", SET_CHOICE, F(android_driver), 0, 0, 0, "System,TurnipV32,TurnipDuo51", NULL, true, ERR_MISC},
+    ON_OFF("Android", "CompanionKey", android_overlay_key, false),
     {"Android", "GameFolder", SET_TEXT, F(game_dir), sizeof g_config.game_dir, 0, 0, NULL, NULL, true, ERR_GAME_FOLDER},
     {"Multiplayer", "Join", SET_TEXT, F(ldn_join), sizeof g_config.ldn_join, 0, 0, NULL, NULL, false, ERR_NET},
     {"Multiplayer", "Nickname", SET_TEXT, F(nickname), sizeof g_config.nickname, 0, 0, NULL, NULL, false, ERR_NET},

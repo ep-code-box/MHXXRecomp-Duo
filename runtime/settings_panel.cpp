@@ -382,6 +382,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(show_battery);
     SAME(updates);
     SAME(android_driver);
+    SAME(android_overlay_key);
     SAME(hp.village);
     SAME(hp.stagger);
     SAME(hp.quests);
@@ -1977,6 +1978,9 @@ std::vector<Row> main_rows() {
         r.back().help = tr("Copies a save's system and system_backup files into the app from any folder on this device. Your current save is kept. The app closes afterwards.");
         action(r, "export.save", tr("Export save"), []() { ui_request_import(3); });
         r.back().help = tr("Copies the save's system and system_backup files out to any folder on this device, as a backup or to move it to another device.");
+        header(r, "companion.header", "도감");
+        add_bool(r, "android.companion.key", "L3+R3로 도감 창 열기", &c.android_overlay_key, ini("CompanionKey"));
+        r.back().help = "양쪽 스틱 버튼(L3+R3)을 함께 누르면 도감을 게임 위 창으로 띄웁니다. 꺼 두면 스틱 버튼은 게임으로만 갑니다. 저장하면 바로 적용돼요.";
 #ifdef MHXX_CUSTOM_VULKAN
         header(r, "driver.header", "그래픽 드라이버");
         add_choice(r, "android.driver", "Vulkan 드라이버", c.android_driver,
@@ -2068,6 +2072,9 @@ bool save() {
         }
         cheat_tab.saved = cheat_tab.draft;
     }
+#ifdef __ANDROID__
+    g_config.android_overlay_key = s.draft.android_overlay_key;  // (read at every L3+R3: no restart)
+#endif
     s.saved = s.draft;
     s.saved_notice = true;
     s.error.clear();
