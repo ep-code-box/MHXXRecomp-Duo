@@ -324,6 +324,9 @@ final class DexBattlePanel extends LinearLayout {
             android.widget.Toast.makeText(getContext(),m,android.widget.Toast.LENGTH_SHORT).show();return;}
         if(pouch.getOrDefault(favorites[slot],0)<=0){hint.setText(DexProwlerMoves.is(favorites[slot])?"장착하지 않은 서포트 행동이에요":"주머니에 없는 아이템이에요");return;}
         if(!maySelect){hint.setText("동작이 끝난 뒤 선택해 줘");return;}
+        // (already in hand: used now; else selected, then used once the bar has turned to it - Y while it turns is
+        // dropped by the game, the one touch came to need two, 2026-12-06)
+        if(selected==favorites[slot]){try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}return;}
         try{if(nativeSelect(favorites[slot])){lastResult=1;hint.setText("선택 중…");useWhenSelected(favorites[slot],0);}else hint.setText("현재 주머니를 다시 확인하는 중이에요");}catch(UnsatisfiedLinkError ignored){}
     }
     private int[] cachedMoves(){try{JSONArray a=new JSONArray(prefs.getString("moves","[]"));int[] m=new int[a.length()];for(int i=0;i<m.length;i++)m[i]=a.optInt(i);return m;}catch(Exception e){return new int[0];}}
@@ -353,7 +356,7 @@ final class DexBattlePanel extends LinearLayout {
     private void useWhenSelected(final int id,final int tries){
         ui.postDelayed(new Runnable(){public void run(){
             refresh();
-            if(live&&selected==id&&lastResult==2){try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}return;}
+            if(live&&selected==id&&lastResult==2){ui.postDelayed(new Runnable(){public void run(){if(live&&selected==id)try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}}},250);return;}
             if(lastResult==3||lastResult==4||tries>=6)return;
             useWhenSelected(id,tries+1);
         }},80);
