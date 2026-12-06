@@ -136,7 +136,7 @@ final class DexBattlePanel extends LinearLayout {
                     if(c==weakness){place(c,x[1],168f,x[2],237f,ux,uy);continue;}
                     if(c==artsNow){place(c,x[2],26f,x[4],168f,ux,uy);continue;}
                     if(c==stageBox){place(c,x[1],26f,x[2],168f,ux,uy);continue;}
-                    if(c==stageTab){int tl=(int)(x[1]*ux)+dp(4),tt=(int)(2f*uy)+dp(4);c.layout(tl,tt,tl+c.getMeasuredWidth(),tt+c.getMeasuredHeight());continue;}
+                    if(c==stageTab){int tr=(int)(x[2]*ux)-dp(7),tt=(int)((168f-24f)*uy)+dp(7);c.layout(tr-c.getMeasuredWidth(),tt,tr,tt+c.getMeasuredHeight());continue;}  // (the weakness window's top right corner, just under the map: the horn's rows are not covered)
                     int slot=-1;for(int k=0;k<buttons.length;k++)if(c==buttons[k])slot=k;
                     if(slot<0)continue;
                     if(slot<3||slot>=7){int row=slot<3?slot:slot-7;float lx=slot<3?x[0]:x[0]+sx;place(c,lx,26f+71f*row,lx+sx,row==2?237f:97f+71f*row,ux,uy);}
@@ -178,7 +178,9 @@ final class DexBattlePanel extends LinearLayout {
         DexMixRecipes.load(new Runnable(){public void run(){ui.post(new Runnable(){public void run(){for(DexItemButton b:buttons)if(b!=null)b.item(0,"",-1,false,false);paint();}});}});
     }
     // a child over the grid's x0..x1, y0..y1 (3DS pixels), a little in from its edges
-    private void place(View c,float x0,float y0,float x1,float y1,float ux,float uy){c.layout((int)(x0*ux)+dp(2),(int)((y0-24f)*uy)+dp(2),(int)(x1*ux)-dp(2),(int)((y1-24f)*uy)-dp(2));}
+    // (measured again at its own size first: what it holds - the ground map in its window - fits the cell, not the panel)
+    private void place(View c,float x0,float y0,float x1,float y1,float ux,float uy){int l=(int)(x0*ux)+dp(2),t=(int)((y0-24f)*uy)+dp(2),r=(int)(x1*ux)-dp(2),b=(int)((y1-24f)*uy)-dp(2);
+        c.measure(MeasureSpec.makeMeasureSpec(Math.max(0,r-l),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,b-t),MeasureSpec.EXACTLY));c.layout(l,t,r,b);}
     // The favourites, a hunter's and a Prowler's each their own (prefs "items" / "items_prowler"), and three presets
     // of each to save and load (favKey()+"_preset"+n).
     private static boolean[] usable;  // (table\itemData +12: the item can be used from the pouch)

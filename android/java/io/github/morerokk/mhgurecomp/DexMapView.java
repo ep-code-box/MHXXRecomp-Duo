@@ -51,14 +51,15 @@ final class DexMapView extends View {
    JSONArray box=areas==null?null:areas.optJSONArray(k.area);if(box==null)continue;
    float x=(float)box.optDouble(0),y=(float)box.optDouble(1),w=(float)box.optDouble(2),h=(float)box.optDouble(3);
    float cx=(x+w/2)*s,cy=(y+h/2)*s,r=(Math.max(w,h)/2+5)*s;
-   fill.setColor(k.color);c.drawCircle(cx,cy,r,fill);edge.setStrokeWidth(Math.max(3,s));c.drawCircle(cx,cy,r,edge);
+   fill.setColor(k.color);c.drawCircle(cx,cy,r,fill);edge.setStrokeWidth(Math.max(1.5f,Math.min(3,3*s)));c.drawCircle(cx,cy,r,edge);
    number.setTextSize(r*1.1f);c.drawText(k.area,cx,cy-(number.descent()+number.ascent())/2,number);
    if(k.tag!=null&&!k.tag.isEmpty()){
-    tagText.setTextSize(Math.max(r*0.55f,22));float tw=tagText.measureText(k.tag),pad=8,th=tagText.getTextSize()+8;
+    float u=Math.min(1f,W/500f);  // (small in the battle panel's cell: the tags and lines with it)
+    tagText.setTextSize(Math.max(r*0.55f,22*u));float tw=tagText.measureText(k.tag),pad=8*u,th=tagText.getTextSize()+8*u;
     float lx=Math.min(Math.max(cx-tw/2-pad,0),W-tw-2*pad),ly=Math.min(cy+r+3,H-th);
-    RectF pill=new RectF(lx,ly,lx+tw+2*pad,ly+th);fill.setColor(0xf010171d);c.drawRoundRect(pill,10,10,fill);
-    edge.setColor(k.color);edge.setStrokeWidth(3);c.drawRoundRect(pill,10,10,edge);edge.setColor(0xff000000);
-    tagText.setColor(k.color);c.drawText(k.tag,lx+pad,ly+th-8-tagText.descent()/2,tagText);
+    RectF pill=new RectF(lx,ly,lx+tw+2*pad,ly+th);fill.setColor(0xf010171d);c.drawRoundRect(pill,10*u,10*u,fill);
+    edge.setColor(k.color);edge.setStrokeWidth(Math.max(1,3*u));c.drawRoundRect(pill,10*u,10*u,edge);edge.setColor(0xff000000);
+    tagText.setColor(k.color);c.drawText(k.tag,lx+pad,ly+th-8*u-tagText.descent()/2,tagText);
    }
   }
   c.restore();
