@@ -58,6 +58,28 @@ final class DexGameIcons {
 
     // the monsters' icons: two sheets of 72 px cells, seven a row, in the order of the game's monster names (sheet 0
     // the first 98); read once, off the UI thread, done run when they are there
+    // A Hunter Art's bar as the quest's HUD has it (resident.arc's HD_custom_pnl2): its frame (white: draw it black) and
+    // its name plate, read once
+    static native int[] nativePanelSheet(String arc);
+    private static Bitmap artFrame, artPlate;
+    private static boolean artBarLoading;
+    static void loadArtBar(final Runnable done) {
+        synchronized (DexGameIcons.class) { if (artFrame != null) { if (done != null) done.run(); return; } if (artBarLoading) return; artBarLoading = true; }
+        new Thread(new Runnable() { public void run() {
+            Bitmap f = null, p = null;
+            try {
+                int[] a = nativePanelSheet(MHGUActivity.nativeDexTextPath(18, false));
+                if (a != null && a.length >= 2 && a[0] >= 446 && a[1] >= 73 && a.length == 2 + a[0] * a[1]) {
+                    Bitmap s = Bitmap.createBitmap(a, 2, a[0], a[0], a[1], Bitmap.Config.ARGB_8888);
+                    f = Bitmap.createBitmap(s, 211, 12, 234, 24); p = Bitmap.createBitmap(s, 224, 49, 208, 23);
+                }
+            } catch (Throwable error) { android.util.Log.w("MHXXDex", "art bar: " + error); }
+            synchronized (DexGameIcons.class) { artFrame = f; artPlate = p; artBarLoading = false; }
+            if (f != null && done != null) done.run();
+        }}, "MHXX-art-bar").start();
+    }
+    static synchronized Bitmap artFrame() { return artFrame; }
+    static synchronized Bitmap artPlate() { return artPlate; }
     static native int[] nativeMonsterSheet(String arc, int sheet);
     private static Bitmap[] monsterSheets;
     private static boolean monstersLoading;

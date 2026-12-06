@@ -105,6 +105,7 @@ JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nati
             bool g = true;
             for (unsigned k=1;k<=8;k++) if (now.moves[k] && now.moves[k] < 0xf0) { n += snprintf(json+n,sizeof json-n,"%s%u",g?"":",",10000u+now.moves[k]); g=false; }
             n += snprintf(json+n,sizeof json-n,"]");
+            if (!now.prowler) n += snprintf(json+n,sizeof json-n,",\"artsNow\":[%u,%u,%u]",now.arts[0],now.arts[1],now.arts[2]);
         }
     }
     if (!s.mix_known_valid && now.mix_known_valid) { memcpy(s.mix_known, now.mix_known, sizeof s.mix_known); s.mix_known_valid = true; }

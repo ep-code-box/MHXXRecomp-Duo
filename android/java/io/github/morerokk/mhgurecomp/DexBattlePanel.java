@@ -38,6 +38,10 @@ final class DexBattlePanel extends LinearLayout {
     // Favourite actions, stored as -n: the buttons the game's own tips give for them (MHXX JP 1.5.1, default controls)
     static final String[] ACTIONS={"","킥","웅크리기","카메라 뒤로","채팅"};
     private DexWeaknessView weakness;
+    private DexArtsView artsNow;  // (outside a quest: the Hunter Arts equipped now, where the quest's are)
+    private String[] artNames;
+    private int[] artIds = new int[0];
+    private boolean loadingArts;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SharedPreferences prefs;
     // the places: 0-2 the left's first column top to bottom, 3-4 the lower right, 5-6 and 10-11 a Prowler's where the
@@ -125,6 +129,7 @@ final class DexBattlePanel extends LinearLayout {
                     if(c==horn){place(c,x[1],26f,x[2],168f,ux,uy);continue;}  // (the horn's songs: over the map, the weakness still under it)
                     if(c==moves){place(c,x[2],26f,x[4],168f,ux,uy);continue;}  // (a Prowler's moves where the Hunter Arts are)
                     if(c==weakness){place(c,x[1],168f,x[2],237f,ux,uy);continue;}
+                    if(c==artsNow){place(c,x[2],26f,x[4],168f,ux,uy);continue;}
                     int slot=-1;for(int k=0;k<buttons.length;k++)if(c==buttons[k])slot=k;
                     if(slot<0)continue;
                     if(slot<3||slot>=7){int row=slot<3?slot:slot-7;float lx=slot<3?x[0]:x[0]+sx;place(c,lx,26f+71f*row,lx+sx,row==2?237f:97f+71f*row,ux,uy);}
@@ -146,6 +151,7 @@ final class DexBattlePanel extends LinearLayout {
             b.setOnLongClickListener(new View.OnLongClickListener(){public boolean onLongClick(View v){choose(slot);return true;}});
         }
         weakness=new DexWeaknessView(context);leftBody.addView(weakness);
+        artsNow=new DexArtsView(context);artsNow.setVisibility(GONE);leftBody.addView(artsNow);
         horn=new DexHornView(context);horn.setVisibility(GONE);leftBody.addView(horn);  // over the map while a horn is ours
         moves=new DexMovesView(context,new DexMovesView.Pick(){public void pick(int move){
             if(!maySelect){hint.setText("동작이 끝난 뒤 선택해 줘");return;}
@@ -221,6 +227,25 @@ final class DexBattlePanel extends LinearLayout {
             }
         }},"MHXX-shortcut-names").start();
     }
+    // The Hunter Arts' names (resident.arc's table\\hunterArtsData_jpn, the patch's as the game shows them: an art's
+    // name the 4 * its number'th string)
+    private void loadArtNames(){
+        if(loadingArts)return;loadingArts=true;
+        new Thread(new Runnable(){public void run(){
+            String[] n=null;
+            try{byte[] eff=DexText.read(MHGUActivity.nativeDexTextPath(18,false)),orig=DexText.read(MHGUActivity.nativeDexTextPath(18,true));
+                n=DexText.names(DexText.member(eff,"table\\hunterArtsData_jpn"),DexText.member(orig,"table\\hunterArtsData_jpn"),DexText.fontMap(eff));
+            }catch(Exception|UnsatisfiedLinkError e){android.util.Log.w("MHXXDex","art names: "+e.getMessage());}
+            final String[] loaded=n;
+            ui.post(new Runnable(){public void run(){if(loaded!=null)artNames=loaded;else ui.postDelayed(new Runnable(){public void run(){loadingArts=false;}},5000);showArts();}});
+        }},"MHXX-art-names").start();
+    }
+    private void showArts(){
+        if(artsNow==null)return;
+        String[] n=new String[artNames==null?0:artIds.length];
+        for(int i=0;i<n.length;i++)n[i]=4*artIds[i]<artNames.length?artNames[4*artIds[i]]:"";
+        artsNow.set(n);int v=!live&&!prowler&&artsNow.any()?VISIBLE:GONE;if(artsNow.getVisibility()!=v)artsNow.setVisibility(v);
+    }
     private void refresh(){
         try{JSONObject s=new JSONObject(nativeItems());live=s.optBoolean("live");maySelect=s.optBoolean("maySelect");artMask=s.optInt("arts");selected=s.optInt("selected");pouch.clear();
             JSONArray a=s.optJSONArray("items");ArrayList<Integer> order=new ArrayList<>();
@@ -236,6 +261,11 @@ final class DexBattlePanel extends LinearLayout {
                 if(pr!=prowler)switchMode(pr);
                 JSONArray mv=s.optJSONArray("movesNow");if(pr&&mv!=null&&mv.length()>0&&!mv.toString().equals(prefs.getString("moves","")))prefs.edit().putString("moves",mv.toString()).apply();}
             if(live&&pr!=prowler)switchMode(pr);
+            {JSONArray an=live||prowler?null:s.optJSONArray("artsNow");ArrayList<Integer> ids=new ArrayList<>();
+             if(an!=null)for(int i=0;i<an.length();i++){int id=an.optInt(i);if(id>0)ids.add(id);}
+             artIds=new int[ids.size()];for(int i=0;i<artIds.length;i++)artIds[i]=ids.get(i);
+             if(artIds.length>0&&artNames==null)loadArtNames();
+             showArts();}
             if(live&&prowler&&!pouch.isEmpty()){JSONArray m=new JSONArray();for(int id:pouch.keySet())m.put(id);String v=m.toString();if(!v.equals(prefs.getString("moves","")))prefs.edit().putString("moves",v).apply();}
             String k=s.optString("known",null);if(k!=null&&!k.isEmpty()){known=k;if(!k.equals(prefs.getString("mixKnown","")))prefs.edit().putString("mixKnown",k).apply();}
             int mix=s.optInt("mix");

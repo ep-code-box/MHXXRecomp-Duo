@@ -14,6 +14,7 @@ typedef struct {
     unsigned result; // 0 none, 1 queued, 2 selected, 3 unavailable, 4 busy
     bool prowler;    // the Prowler's support-move bar: moves[1..8] the equipped moves (spt_act_base ids), selected one of them
     uint8_t moves[9];
+    uint16_t arts[3];       // (itembar_read_now: a hunter's Hunter Arts equipped, the game's order; 0 none)
     // a combination from the panel (itembar_mix): 0 none, 1 queued, 2 made, 3 failed, 4 not now, 5 the materials missing;
     // the item and number the game gave
     unsigned mix_result;

@@ -311,6 +311,10 @@ void itembar_read_now(ItembarSnapshot *out) {
         out->prowler = vt == PL_PROWLER_VTABLE;
         uint32_t pd = LD32(pl + 0x13c4);
         if (out->prowler && sane(pd) && kernel_mapped(pd, 0x252)) for (unsigned k = 1; k <= 8; k++) out->moves[k] = LD8(pd + 0x247 + k);
+        // a hunter's Hunter Arts equipped: u16 at +0x240, +0x242, +0x244 (table\\hunterArtsData's numbers; seen 2026-12-06
+        // in the village, [1, 0, 0] as the save's own summary had them, 絶対回避 alone)
+        if (!out->prowler && sane(pd) && kernel_mapped(pd, 0x246))
+            for (unsigned k = 0; k < 3; k++) { uint16_t a = LD16(pd + 0x240 + 2 * k); out->arts[k] = a < 191 ? a : 0; }
     }
 }
 

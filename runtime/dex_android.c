@@ -125,6 +125,13 @@ JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nati
     (void)cls;
     return texture_pixels(env, jarc, sheet ? "GUI\\99_texture\\HD_cmn_micon01_BM_MQ_NOMIP" : "GUI\\99_texture\\HD_cmn_micon00_BM_MQ_NOMIP");
 }
+// The lower screen's panel sheet (resident.arc GUI\99_texture\HD_custom_pnl2_BM_NOMIP, 512x512): a Hunter Art's bar
+// as the quest's HUD draws it - its frame (white, drawn black) at x 211..445 y 12..36 and its name plate x 224..432
+// y 49..72 - as nativeAtlas.
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nativePanelSheet(JNIEnv *env, jclass cls, jstring jarc) {
+    (void)cls;
+    return texture_pixels(env, jarc, "GUI\\99_texture\\HD_custom_pnl2_BM_NOMIP");
+}
 static jintArray texture_pixels(JNIEnv *env, jstring jarc, const char *name) {
     uint32_t w = 0, h = 0;
     const char *arc = jarc ? (*env)->GetStringUTFChars(env, jarc, NULL) : NULL;  // (resident.arc, as the companion reads it)
