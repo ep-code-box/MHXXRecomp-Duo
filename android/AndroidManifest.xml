@@ -77,5 +77,7 @@
             android:excludeFromRecents="true"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false" />
+        <!-- make SINGLE_SCREEN=1 turns this on (android/apk.mk): the companion over the game, for one-screen devices -->
+        <meta-data android:name="mhxx.singleScreen" android:value="false" />
     </application>
 </manifest>

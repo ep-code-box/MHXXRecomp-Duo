@@ -49,7 +49,7 @@ $(DEX_DATA): $(DEX_GEN) | $(MHGU_DB)
 	PY=$(PY) tools/build-companion-data.sh "$(DEX_ROMFS)" "$(KOR_PATCH)" "$(MHGU_DB)"
 	@touch $@
 
-APK_DEPS     = $(DEX_DATA) android/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
+APK_DEPS     = $(DEX_DATA) $(APK_O)/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
                $(DRIVER_LIBS) android/apk.py $(wildcard extras/pipelines.list) $(LICENSE_TXT) $(BONUS)
 DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key-pass pass:android
 # (no --key-pass: the keystore's; apksigner would read a second line of the same file for it. No v4 signature: it only
@@ -65,7 +65,7 @@ cp $(SDL_DEPS) $(B)/lib/$(ABI)/
 rm -rf $(APK_O)/assets && mkdir -p $(APK_O)/assets/bonus && $(if $(wildcard extras/pipelines.list),cp extras/pipelines.list $(APK_O)/assets/ &&) \
     cp -r $(B)/licenses $(APK_O)/assets/ $(if $(BONUS),&& cp "$(BONUS)" $(APK_O)/assets/bonus/system)
 "$(BUILD_TOOLS)/aapt2" compile --dir android/res -o $(APK_O)/res.zip
-"$(BUILD_TOOLS)/aapt2" link -o $(APK_O)/base.apk --manifest android/AndroidManifest.xml -I "$(call win_path,$(ANDROID_JAR))" \
+"$(BUILD_TOOLS)/aapt2" link -o $(APK_O)/base.apk --manifest $(APK_O)/AndroidManifest.xml -I "$(call win_path,$(ANDROID_JAR))" \
     -A $(APK_O)/assets $(APK_O)/res.zip --min-sdk-version $(API) --target-sdk-version $(TARGET_API) \
     --version-code $(APK_VERSION_CODE) --version-name $(VERSION)
 rm -rf $(APK_O)/lib && for a in $(2); do mkdir -p $(APK_O)/lib/$$a; \
@@ -77,6 +77,14 @@ $(SDK_ENV) "$(BUILD_TOOLS)/apksigner$(BAT)" sign $(3) --out $(1) $(APK_O)/aligne
 endef
 
 apk: $(APK)
+
+# SINGLE_SCREEN=1: a build for one-screen devices (DexCompanion: the companion over the game, both sticks pressed).
+# The manifest as built, rewritten when the choice or the source changes.
+SINGLE_SCREEN ?=
+SINGLE_VALUE  := $(if $(filter 1,$(SINGLE_SCREEN)),true,false)
+$(APK_O)/AndroidManifest.xml: android/AndroidManifest.xml FORCE
+	@mkdir -p $(APK_O); sed 's/\(android:name="mhxx.singleScreen" android:value="\)false"/\1$(SINGLE_VALUE)"/' $< > $@.new; \
+	    if cmp -s $@.new $@; then rm $@.new; else sleep 1; mv $@.new $@; touch $@; fi  # (sleep: newer than an APK just packed, to make 3.81's seconds)
 
 $(APK_O)/classes.dex: $(SDL3_DIR)/.built $(APP_JAVA)
 	rm -rf $(APK_O)/classes $(APK_O)/dex && mkdir -p $(APK_O)/classes $(APK_O)/dex

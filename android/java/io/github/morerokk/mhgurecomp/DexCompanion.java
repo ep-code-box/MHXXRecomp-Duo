@@ -25,7 +25,8 @@ import java.util.HashMap;
 
 /** Android only: a touch companion on a secondary display, owned by the SDL activity.
  * A non-focusable Presentation keeps gamepad/keyboard focus on the game. No save writes.
- * With one screen only, the same panel is a 4:3 window over the game, shown and hidden with both sticks pressed
+ * A one-screen build (make SINGLE_SCREEN=1) uses no second display: the same panel, laid out as on the Duo's lower
+ * screen and scaled to the height, is a 4:3 window over the game, shown and hidden with both sticks pressed
  * (toggle(), MHGUActivity.dispatchKeyEvent).
  */
 final class DexCompanion implements DisplayManager.DisplayListener {
@@ -34,6 +35,15 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     private final DisplayManager displays;
     private Panel panel;
     private android.widget.FrameLayout overlay;  // (one screen: what holds the panel over the game)
+    private final boolean single;  // (a one-screen build: AndroidManifest's mhxx.singleScreen)
+    private static final float DUO_W = 731, DUO_H = 549;  // (the Duo's lower screen in dp: 1280 x 960)
+    private static boolean singleScreen(Activity a) {
+        try {
+            android.os.Bundle meta = a.getPackageManager().getApplicationInfo(a.getPackageName(),
+                    android.content.pm.PackageManager.GET_META_DATA).metaData;
+            return meta != null && meta.getBoolean("mhxx.singleScreen");
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
+    }
     private boolean running;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -48,6 +58,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     };
     DexCompanion(Activity activity) {
         this.activity = activity;
+        single = singleScreen(activity);
         displays = (DisplayManager)activity.getSystemService(Context.DISPLAY_SERVICE);
     }
     void start() {
@@ -67,8 +78,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         panel = null;
     }
     private Display second() {
-        // (for trying the one-screen window on a two-screen device: a file "force-single-screen" in the app's folder)
-        if (new java.io.File(activity.getExternalFilesDir(null), "force-single-screen").exists()) return null;
+        if (single) return null;
         int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
         Display chosen = null;
         for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
@@ -96,9 +106,9 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         if (panel != null && overlay == null && panel.getDisplay().getDisplayId() == id) drop();
         attach();
     }
-    /** One screen only: the panel over the game, shown and hidden. The game keeps the controller. */
+    /** A one-screen build: the panel over the game, shown and hidden. The game keeps the controller. */
     void toggle() {
-        if (!running || activity.isFinishing() || second() != null) return;
+        if (!single || !running || activity.isFinishing()) return;
         if (overlay != null) {
             boolean show = overlay.getVisibility() != android.view.View.VISIBLE;
             if (!show) panel.releaseTouch();
@@ -112,7 +122,12 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         view.setClickable(true);  // (touches on it don't reach the game; beside it they do)
         overlay = new android.widget.FrameLayout(activity);
         overlay.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        overlay.addView(view, new android.widget.FrameLayout.LayoutParams(Math.min(w, h * 4 / 3), -1, Gravity.CENTER_HORIZONTAL));
+        // the Duo's layout whatever this screen's density: measured at its size, then scaled to fit
+        float density = panel.getContext().getResources().getDisplayMetrics().density;
+        int dw = (int)(DUO_W * density), dh = (int)(DUO_H * density);
+        float scale = Math.min((float)w / dw, (float)h / dh);
+        overlay.addView(view, new android.widget.FrameLayout.LayoutParams(dw, dh, Gravity.CENTER));
+        view.setScaleX(scale); view.setScaleY(scale);
         activity.addContentView(overlay, new android.view.ViewGroup.LayoutParams(-1, -1));
     }
 
