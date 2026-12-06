@@ -244,4 +244,4 @@ sudo apt install git make clang lld zlib1g-dev python3 python3-venv curl unzip
 게임 파일은 `game/`에 두고(2단계), 한글패치는 그 안에 풉니다. 이후 4-2, 4-3, 5단계의 `make`와 `adb` 명령을 같은 순서로 하면 됩니다.
 윈도우의 PC판 빌드는 원작의 [BUILD.md](BUILD.md)를, 안드로이드 빌드의 내부는 [안드로이드 빌드 메모](research/android.md)를 보세요.
 
-> 두 화면이 아닌 기기용 빌드는 `make PLATFORM=android ABI=arm64-v8a SINGLE_SCREEN=1`입니다. 자세한 것은 [사용 설명서](DUO_GUIDE.md#한-화면-기기용-빌드).
+> 두 화면이 아닌 기기에서는 L3+R3로 도감을 게임 위에 띄웁니다(기본 빌드에 들어 있음). 보조 화면을 쓰지 않으려면 `SINGLE_SCREEN=1`로 빌드하세요. 자세한 것은 [사용 설명서](DUO_GUIDE.md#l3r3-도감을-게임-위에-띄우기).

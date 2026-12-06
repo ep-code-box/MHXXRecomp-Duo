@@ -25,15 +25,16 @@ import java.util.HashMap;
 
 /** Android only: a touch companion on a secondary display, owned by the SDL activity.
  * A non-focusable Presentation keeps gamepad/keyboard focus on the game. No save writes.
- * A one-screen build (make SINGLE_SCREEN=1) uses no second display: the same panel, laid out as on the Duo's lower
- * screen and scaled to the height, is a 4:3 window over the game, shown and hidden with both sticks pressed
- * (toggle(), MHGUActivity.dispatchKeyEvent).
+ * Every build: the same panel, laid out as on the Duo's lower screen and scaled to the height, is a 4:3 window over
+ * the game, shown and hidden with both sticks pressed (toggle(), MHGUActivity.dispatchKeyEvent). A build with
+ * make SINGLE_SCREEN=1 uses no second display at all.
  */
 final class DexCompanion implements DisplayManager.DisplayListener {
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DisplayManager displays;
-    private Panel panel;
+    private Panel panel;     // (on the second screen)
+    private Panel ovPanel;   // (over the game, L3+R3: its own panel, the second screen keeps its own)
     private android.widget.FrameLayout overlay;  // (one screen: what holds the panel over the game)
     private final boolean single;  // (a one-screen build: AndroidManifest's mhxx.singleScreen)
     private static final float DUO_W = 731, DUO_H = 549;  // (the Duo's lower screen in dp: 1280 x 960)
@@ -49,10 +50,10 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         @Override public void run() {
             if (!running) return;
             if (panel == null) attach();
-            if (panel != null) {
-                try { panel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); panel.shop(MHGUActivity.nativeDexShop()); }
-                catch (UnsatisfiedLinkError ignored) { /* SDL loads libmain after onCreate. */ }
-            }
+            try {
+                if (panel != null) { panel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); panel.shop(MHGUActivity.nativeDexShop()); }
+                if (ovPanel != null) { ovPanel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); ovPanel.shop(MHGUActivity.nativeDexShop()); }
+            } catch (UnsatisfiedLinkError ignored) { /* SDL loads libmain after onCreate. */ }
             handler.postDelayed(this, 750);
         }
     };
@@ -71,14 +72,15 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         running = false; handler.removeCallbacks(tick);
         displays.unregisterDisplayListener(this);
         drop();
+        if (overlay != null) { android.view.ViewParent v = overlay.getParent(); if (v != null) ((android.view.ViewGroup)v).removeView(overlay); overlay = null; }
+        if (ovPanel != null) { ovPanel.release(); ovPanel = null; }
     }
     private void drop() {
-        if (overlay != null) { ((android.view.ViewGroup)overlay.getParent()).removeView(overlay); overlay = null; if (panel != null) panel.release(); }
-        else if (panel != null) panel.dismiss();
+        if (panel != null) panel.dismiss();
         panel = null;
     }
-    private Display second() {
-        if (single) return null;
+    private Display second() { return single ? null : secondDisplay(); }
+    private Display secondDisplay() {
         int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
         Display chosen = null;
         for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
@@ -93,7 +95,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         if (!running || activity.isFinishing()) return;
         Display chosen = second();
         if (chosen == null) return;
-        if (panel != null && overlay == null && panel.getDisplay().getDisplayId() == chosen.getDisplayId()) return;
+        if (panel != null && panel.getDisplay().getDisplayId() == chosen.getDisplayId()) return;
         drop();
         try {
             panel = new Panel(activity, chosen);
@@ -103,27 +105,28 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     @Override public void onDisplayAdded(int id) { attach(); }
     @Override public void onDisplayChanged(int id) { attach(); }
     @Override public void onDisplayRemoved(int id) {
-        if (panel != null && overlay == null && panel.getDisplay().getDisplayId() == id) drop();
+        if (panel != null && panel.getDisplay().getDisplayId() == id) drop();
         attach();
     }
-    /** A one-screen build: the panel over the game, shown and hidden. The game keeps the controller. */
+    /** One screen: the panel over the game, shown and hidden. The game keeps the controller. */
     void toggle() {
-        if (!single || !running || activity.isFinishing()) return;
+        // (every build: L3+R3 shows the panel over the game, also with a second screen)
+        if (!running || activity.isFinishing()) return;
         if (overlay != null) {
             boolean show = overlay.getVisibility() != android.view.View.VISIBLE;
-            if (!show) panel.releaseTouch();
+            if (!show) ovPanel.releaseTouch();
             overlay.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
             return;
         }
-        panel = new Panel(activity, activity.getWindowManager().getDefaultDisplay());
-        android.view.View view = panel.embed();
+        ovPanel = new Panel(activity, activity.getWindowManager().getDefaultDisplay());
+        android.view.View view = ovPanel.embed();
         android.view.View screen = activity.findViewById(android.R.id.content);
         int w = screen.getWidth(), h = screen.getHeight();
         view.setClickable(true);  // (touches on it don't reach the game; beside it they do)
         overlay = new android.widget.FrameLayout(activity);
         overlay.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         // the Duo's layout whatever this screen's density: measured at its size, then scaled to fit
-        float density = panel.getContext().getResources().getDisplayMetrics().density;
+        float density = ovPanel.getContext().getResources().getDisplayMetrics().density;
         int dw = (int)(DUO_W * density), dh = (int)(DUO_H * density);
         float scale = Math.min((float)w / dw, (float)h / dh);
         overlay.addView(view, new android.widget.FrameLayout.LayoutParams(dw, dh, Gravity.CENTER));
@@ -335,19 +338,22 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 for(int j=0;j<options.length();j++){JSONObject other=index.get(options.optInt(j));if(other!=null&&checked(other)){finished.add(other.optString("title"));break;}}
             }
             section("선행 퀘스트",gold);
-            for(final JSONObject p:needed.values()){
-                Button b=button("○  필요: "+rank(p)+"  "+p.optString("title"),new Runnable(){public void run(){open(p.optInt("id"));}});
-                b.setTextColor(questColor(p));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMaxLines(2);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(2),0,dp(2));content.addView(b,lp);
-            }
-            if(!finished.isEmpty()){
-                final int key=-q.optInt("id");final boolean open=openDone.contains(key);
-                TextView t=text((open?"▾ ":"▸ ")+"선행 완료 "+finished.size()+"개",13,Color.LTGRAY);
-                t.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(!openDone.remove(key))openDone.add(key);final int y=scroll.getScrollY(),ry=rightScroll.getScrollY();render();scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,y);rightScroll.scrollTo(0,ry);}});}});
-                content.addView(t);
-                if(open)for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
+            final int key=-q.optInt("id");final boolean open=openDone.contains(key);
+            TextView t=text((open?"▾ ":"▸ ")+"선행 퀘스트 "+(needed.size()+finished.size())+"개 · 미완료 "+needed.size()+"개",13,needed.isEmpty()?Color.LTGRAY:gold);
+            t.setOnClickListener(foldToggle(key));
+            content.addView(t);
+            if(open){
+                for(final JSONObject p:needed.values()){
+                    Button b=button("○  필요: "+rank(p)+"  "+p.optString("title"),new Runnable(){public void run(){open(p.optInt("id"));}});
+                    b.setTextColor(questColor(p));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMaxLines(2);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(2),0,dp(2));content.addView(b,lp);
+                }
+                for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
             }
             if(!note.isEmpty())content.addView(text(note,12,Color.LTGRAY));
+        }
+        private android.view.View.OnClickListener foldToggle(final int key){
+            return new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(!openDone.remove(key))openDone.add(key);final int y=scroll.getScrollY(),ry=rightScroll.getScrollY();render();scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,y);rightScroll.scrollTo(0,ry);}});}};
         }
         private void dashboard(){
             if(saveSnapshot!=null)progressGroup=DexProgressStage.group(town,saveSnapshot.optInt("villageStars",1),saveSnapshot.optInt("hubStars",1));
@@ -362,20 +368,23 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             b.setTextColor(checked(q)?Color.LTGRAY:questColor(q));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMaxLines(2);
             LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(0,dp(2),0,dp(2));content.addView(b,rowParams);
             JSONObject unlock=rule(q);JSONArray needs=unlock==null?null:unlock.optJSONArray("needs");
-            // the prerequisites still needed are shown; the ones done fold into one line that opens them
-            ArrayList<String> finished=new ArrayList<>();
+            // all of a key quest's prerequisites fold into one line (needed and done alike)
+            ArrayList<String> finished=new ArrayList<>(),todo=new ArrayList<>();
             if(!checked(q)&&needs!=null)for(int i=0;i<needs.length();i++){
                 JSONArray options=needs.optJSONArray(i);if(options==null)continue;JSONObject first=null;boolean done=false;
                 for(int j=0;j<options.length();j++){JSONObject other=index.get(options.optInt(j));if(other!=null){if(first==null)first=other;done|=checked(other);}}
                 if(first==null)continue;
-                if(done)finished.add(first.optString("title"));else content.addView(text("선행 필요: "+first.optString("title"),12,gold));
+                if(done)finished.add(first.optString("title"));else todo.add(first.optString("title"));
             }
-            if(!finished.isEmpty()){
+            if(!finished.isEmpty()||!todo.isEmpty()){
                 final int id=q.optInt("id");final boolean open=openDone.contains(id);
-                TextView t=text((open?"▾ ":"▸ ")+"선행 완료 "+finished.size()+"개",12,Color.LTGRAY);
-                t.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(!openDone.remove(id))openDone.add(id);final int y=scroll.getScrollY(),ry=rightScroll.getScrollY();render();scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,y);rightScroll.scrollTo(0,ry);}});}});
+                TextView t=text((open?"▾ ":"▸ ")+"선행 "+(todo.size()+finished.size())+"개 · 미완료 "+todo.size()+"개",12,todo.isEmpty()?Color.LTGRAY:gold);
+                t.setOnClickListener(foldToggle(id));
                 content.addView(t);
-                if(open)for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
+                if(open){
+                    for(String title:todo)content.addView(text("   선행 필요: "+title,12,gold));
+                    for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
+                }
             }
             if(q.optInt("alternative")!=0)content.addView(text("선택 묶음 "+q.optInt("alternative")+" · 같은 묶음 중 하나 완료",11,Color.LTGRAY));
         }
