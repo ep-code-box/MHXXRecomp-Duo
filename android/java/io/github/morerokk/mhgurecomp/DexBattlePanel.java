@@ -168,7 +168,8 @@ final class DexBattlePanel extends LinearLayout {
         stageTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){stageBox.setVisibility(stageBox.getVisibility()==VISIBLE?GONE:VISIBLE);paintTab();}});
         moves=new DexMovesView(context,new DexMovesView.Pick(){public void pick(int move){
             if(!maySelect){hint.setText("동작이 끝난 뒤 선택해 줘");return;}
-            try{if(nativeSelect(move)){lastResult=1;useWhenSelected(move,0);}}catch(UnsatisfiedLinkError ignored){}
+            if(selected==move){try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}return;}  // (in hand: used now; else the runtime uses it once turned to)
+            try{if(nativeSelect(move))lastResult=1;}catch(UnsatisfiedLinkError ignored){}
         }});moves.setVisibility(GONE);leftBody.addView(moves);
         grid=new LinearLayout(context);canvas=new LinearLayout(context);
         hint=label("",10,0xff2b1e10);  // (not shown: the panels say what they can)
@@ -324,10 +325,10 @@ final class DexBattlePanel extends LinearLayout {
             android.widget.Toast.makeText(getContext(),m,android.widget.Toast.LENGTH_SHORT).show();return;}
         if(pouch.getOrDefault(favorites[slot],0)<=0){hint.setText(DexProwlerMoves.is(favorites[slot])?"장착하지 않은 서포트 행동이에요":"주머니에 없는 아이템이에요");return;}
         if(!maySelect){hint.setText("동작이 끝난 뒤 선택해 줘");return;}
-        // (already in hand: used now; else selected, then used once the bar has turned to it - Y while it turns is
-        // dropped by the game, the one touch came to need two, 2026-12-06)
+        // (already in hand: used now; else selected, and the runtime presses Y itself once the bar has turned to it -
+        // hle/itembar.c use_when_turned: Y while it turns is dropped by the game, one touch came to need two)
         if(selected==favorites[slot]){try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}return;}
-        try{if(nativeSelect(favorites[slot])){lastResult=1;hint.setText("선택 중…");useWhenSelected(favorites[slot],0);}else hint.setText("현재 주머니를 다시 확인하는 중이에요");}catch(UnsatisfiedLinkError ignored){}
+        try{if(nativeSelect(favorites[slot])){lastResult=1;hint.setText("선택 중…");}else hint.setText("현재 주머니를 다시 확인하는 중이에요");}catch(UnsatisfiedLinkError ignored){}
     }
     private int[] cachedMoves(){try{JSONArray a=new JSONArray(prefs.getString("moves","[]"));int[] m=new int[a.length()];for(int i=0;i<m.length;i++)m[i]=a.optInt(i);return m;}catch(Exception e){return new int[0];}}
     // how many times the pouch has a recipe's materials (both of one item: two a time)
@@ -353,14 +354,6 @@ final class DexBattlePanel extends LinearLayout {
     }
     // As the 3DS panel: a touch uses it - once the game has it in hand (the selection took: never another item used),
     // the use button (Y) pressed; given up after about half a second
-    private void useWhenSelected(final int id,final int tries){
-        ui.postDelayed(new Runnable(){public void run(){
-            refresh();
-            if(live&&selected==id&&lastResult==2){ui.postDelayed(new Runnable(){public void run(){if(live&&selected==id)try{nativeAction(5);}catch(UnsatisfiedLinkError ignored){}}},250);return;}
-            if(lastResult==3||lastResult==4||tries>=6)return;
-            useWhenSelected(id,tries+1);
-        }},80);
-    }
     private void choose(final int slot){
         releaseTouch();if(usable==null)loadUsable();
         final Map<Integer,Integer> source=new HashMap<>(live?pouch:!nowPouch.isEmpty()?nowPouch:savedPouch);

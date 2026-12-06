@@ -15,6 +15,7 @@
 
 #include "../hle.h"
 #include "itembar.h"
+#include "input.h"
 
 #define FN_ITEM_BAR      A_ITEMBAR_FN_ITEM_BAR  // the player's item bar handler (r0 = the player)
 #define FN_PL_IS_LOCAL   A_ITEMBAR_FN_PL_IS_LOCAL  // (player) 1: the handler goes on
@@ -61,6 +62,20 @@ static uint8_t g_requested_move;
 static uint64_t g_requested_ns;
 static int g_steps;                  // notches waiting: < 0 left, > 0 right
 static volatile uint64_t g_seen_ns;  // when the handler last ran
+// A favourite touched is used in one touch: once the bar has turned to it (its turn flags clear: Y while it turns is
+// dropped by the game - one touch came to need two, 2026-12-06), Y is pressed from here, in the handler's own frame
+#define USE_WAIT_NS 450000000ull  // (no turn seen to end by then: pressed all the same)
+static unsigned g_use_slot = ~0u;    // the slot (item bar) or place (a Prowler's) to use, ~0u none
+static uint64_t g_use_ns;
+__attribute__((weak)) void bottom_hud_press(int button);  // (nvn/vulkan/bottom_hud.c: Y as the panel presses it)
+static void use_when_turned(uint32_t pl, uint32_t slot_at, uint32_t flags_at) {
+    if (g_use_slot == ~0u) return;
+    uint64_t now = plat_now_ns();
+    if (LD16(pl + slot_at) != g_use_slot || now - g_use_ns > 2 * USE_WAIT_NS) { g_use_slot = ~0u; return; }  // (moved on)
+    if ((LD32(pl + flags_at) & 6u) && now - g_use_ns < USE_WAIT_NS) return;  // (still turning)
+    g_use_slot = ~0u;
+    if (bottom_hud_press) bottom_hud_press(BTN_Y);
+}
 
 void itembar_scroll(int steps) {
     uint64_t seen = g_seen_ns;
@@ -103,7 +118,7 @@ bool itembar_mix(uint16_t recipe) {
     return live;
 }
 void itembar_cancel_selection(void) {
-    pthread_mutex_lock(&g_lock); g_requested = 0; g_requested_move = 0; g_snapshot.result = 0; pthread_mutex_unlock(&g_lock);
+    pthread_mutex_lock(&g_lock); g_requested = 0; g_requested_move = 0; g_snapshot.result = 0; g_use_slot = ~0u; pthread_mutex_unlock(&g_lock);
 }
 // f_399530/f_399780: 50 entries, id +0x1a+4*i, signed quantity +0x1c+4*i.
 static uint32_t pouch_manager(void) {
@@ -149,6 +164,7 @@ static void item_bar(Cpu *c) {
     uint32_t pl = c->r[0];
     fnhook_call_original(c, FN_ITEM_BAR);
     if (!sane(pl) || call(c, FN_PL_IS_LOCAL, pl, 0, 0) != 1) return;
+    use_when_turned(pl, PL_ITEM_SLOT, PL_ITEM_FLAGS);
     uint64_t now = plat_now_ns(), seen = g_seen_ns;
     g_seen_ns = now;
     pthread_mutex_lock(&g_lock);
@@ -190,6 +206,7 @@ static void item_bar(Cpu *c) {
             ST16(pl + PL_ITEM_SLOT, target);
             ST32(pl + PL_ITEM_FLAGS, LD32(pl + PL_ITEM_FLAGS) | 2u);
             selected_slot = target;
+            g_use_slot = target, g_use_ns = now;
         }
     }
     if (selected_slot < ITEMBAR_SLOTS) snapshot.selected = snapshot.ids[selected_slot];
@@ -246,6 +263,7 @@ static void ot_bar(Cpu *c) {
     if (!sane(pl) || call(c, FN_PL_IS_LOCAL, pl, 0, 0) != 1) return;
     uint32_t pd = LD32(pl + 0x13c4);
     if (!sane(pd) || !kernel_mapped(pd, 0x252)) return;
+    use_when_turned(pl, PL_OT_SLOT, PL_OT_FLAGS);
     uint64_t now = plat_now_ns();
     pthread_mutex_lock(&g_lock);
     uint8_t requested = g_requested_move;
@@ -272,6 +290,7 @@ static void ot_bar(Cpu *c) {
             ST16(pl + PL_OT_SLOT, target);
             ST32(pl + PL_OT_FLAGS, LD32(pl + PL_OT_FLAGS) | 2u);
             place = target;
+            g_use_slot = target, g_use_ns = now;
         }
     }
     snapshot.selected = place >= 1 && place <= 8 ? snapshot.moves[place] : 0;
