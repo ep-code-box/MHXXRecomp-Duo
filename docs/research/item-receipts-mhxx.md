@@ -1,5 +1,7 @@
 # Non-quest item receipt adapters — MHXX 1.5.1
 
+Update 2026-12-06: the pouch -> box list and the shared reward list widget (Meownster Hunters) were added after this note; see runtime/hle/itemreceipts.c. The widget adapter still needs device verification.
+
 Implemented adapters are limited to guest-hunter result receipts and trade cargo receipts. Exploration/Meownster Hunters, generic NPC rewards and DLC gifts remain unresolved; no all-receipt claim is made.
 
 `runtime/hle/itemreceipts.c` continues on a single in-game A trigger, waits 300 ms then repeats at 70 ms. Each hook invokes the original exactly once. Only the cursor and that update's input are temporarily adjusted; the native function handles all inventory writes, capacity checks and sounds. Selling states are excluded. B/directional input, state exit, source/dimension changes, lifecycle gaps and a refused transfer stop the sequence. A partial stack remains selected until cleared. The original may overwrite r0; the owner is retained before the call.
