@@ -26,6 +26,8 @@ import org.libsdl.app.SDLActivity;
 
 public class MHGUActivity extends SDLActivity {
     public static native long nativeDexQuest();
+    public static native int nativeDexTown();
+    public static native String nativeDexShop();
     public static native String nativeDexTextPath(int table,boolean original);
     private DexCompanion dex;
 

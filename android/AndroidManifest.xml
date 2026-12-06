@@ -38,6 +38,9 @@
         android:enableOnBackInvokedCallback="false"
         android:hardwareAccelerated="true">
 
+        <!-- Read-only CPU profiling from the authorized ADB shell; no app debugging. -->
+        <profileable android:shell="true" />
+
         <activity android:name="io.github.morerokk.mhgurecomp.MHGUActivity"
             android:label="MHXX Recomp"
             android:screenOrientation="sensorLandscape"

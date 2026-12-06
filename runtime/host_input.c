@@ -33,6 +33,8 @@
 #include "hle/chat.h"
 #include "hle/input.h"
 #include "hle/itembar.h"
+#include "hle/hunterarts.h"
+#include "nvn/vulkan/bottom_hud.h"
 #include "hle/mousecam.h"
 #include "keymap.h"
 #include "overlay.h"
@@ -329,6 +331,18 @@ static void control_poll(void) {
                     a = end;
                 }
                 LOG("[find] %d hit(s)\n", hits);
+                continue;
+            }
+            if (!strcmp(cmd, "snap")) {  // snap <guest hex address> <hex bytes>: guest memory into snap_<n>.bin by the control file
+                static int snap_n;
+                uint32_t a = (uint32_t)strtoul(arg, NULL, 16), size = (uint32_t)strtoul(arg2, NULL, 16);
+                if (size && size <= 0x100000u && kernel_mapped(a, size)) {
+                    char name[600]; const char *slash = strrchr(path, '/');
+                    snprintf(name, sizeof name, "%.*s/snap_%d.bin", slash ? (int)(slash - path) : 1, slash ? path : ".", snap_n++);
+                    FILE *o = fopen(name, "wb");
+                    if (o) { for (uint32_t k = 0; k < size; k++) fputc(LD8(a + k), o); fclose(o); }
+                    LOG("[snap] %08x +%x -> %s\n", a, size, name);
+                }
                 continue;
             }
             if (!strcmp(cmd, "peek")) {  // peek <guest hex address> [words]: log guest memory (reverse engineering)
@@ -1088,5 +1102,11 @@ void host_input_update(void) {
         else if (down & B(BTN_B)) textinput_key(TI_CANCEL);
         b &= ~(B(BTN_PLUS) | B(BTN_B));
     }
+#ifdef MHGU_DUAL_SCREEN
+    // Logical Switch actions, after controller remapping; overlays never leak touches into the game.
+    hunterarts_input_allowed(!menu && !typing);
+    if (!menu && !typing) bottom_hud_touch_input(&b, &rx, &ry);
+    else { bottom_hud_clear_input(); itembar_cancel_selection(); }
+#endif
     input_set(b, clamp_axis(lx), clamp_axis(ly), clamp_axis(rx), clamp_axis(ry));
 }

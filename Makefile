@@ -227,10 +227,10 @@ IMGUI_OBJ := $(patsubst $(IMGUI)/%.cpp,$(O)/imgui/%.o,$(IMGUI_SRC))
 # code crashes at swap-chain creation. Our own code and the Forge plugins' ImGui thunks bind inside the executable.)
 # (debug info records the build folder unless told otherwise: -fdebug-compilation-dir keeps it out of the release)
 NOPATH   := -fdebug-compilation-dir=.
-IMGUIFLAGS := -O2 -g $(NOPATH) -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI)/imgui $(LIB_INC)
+IMGUIFLAGS := -O2 -g -DNDEBUG $(NOPATH) -fvisibility=hidden -DCIMGUI_NO_EXPORT -I$(IMGUI) -I$(IMGUI)/imgui $(LIB_INC)
 # (vendored VulkanMemoryAllocator fallback: -I on a missing dir is ignored, so MSYS2 builds
 # with the system vulkan-memory-allocator package are unaffected)
-RTFLAGS  := -O2 -g $(NOPATH) -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -I$(IMGUI) $(OSFLAGS) $(LIB_INC)
+RTFLAGS  := -O2 -g -DNDEBUG $(NOPATH) -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -I$(IMGUI) $(OSFLAGS) $(LIB_INC)
 RTFLAGS  += -DMHXX_RENDER_DEFAULT='"$(RENDER_DEFAULT)"'
 # (config.c is rebuilt when the device's default rendering resolution changes)
 $(O)/render.id: FORCE
@@ -662,7 +662,7 @@ $(B)/licenses/Opus.txt: $(OPUS_DIR)/.built
 	cp $(OPUS_DIR)/src/COPYING $@
 endif
 
-$(B)/licenses/AndroidVulkan.txt: third_party/volk/LICENSE.md third_party/adrenotools/LICENSE third_party/adrenotools/lib/linkernsbypass/LICENSE third_party/turnip-v32/MIT.txt
+$(B)/licenses/AndroidVulkan.txt: third_party/volk/LICENSE.md third_party/adrenotools/LICENSE third_party/adrenotools/lib/linkernsbypass/LICENSE third_party/turnip-v32/MIT.txt third_party/turnip-duo51/MIT.txt third_party/turnip-duo51/SOURCE.txt
 	@mkdir -p $(dir $@)
 	@cat $^ > $@
 

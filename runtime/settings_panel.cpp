@@ -1248,6 +1248,19 @@ void tool_rows(std::vector<Row> &r) {
            },
            (title && have == 0) || live);
     r.back().help = tr("Five level 1 Palicoes, copies of a distribution Palico in your save, that know every skill no normal Palico can learn (collaboration and event skills), so they can pass them on. The save is backed up first.");
+    {
+        if (title || live)
+            action(r, "tools.dlc_repair", "DLC 냥이 고치기 (스킬 10칸으로, 모자란 DLC6 넣기: 그래야 다른 헌터에게 보내져요)", [title]() {
+                char msg[512], file[512] = "";
+                bool ok = saveedit_live_dlc_palicos_repair(msg, sizeof msg);
+                if (title) {  // (the file too: the hired ones are read from it at CONTINUE)
+                    saveedit_dlc_palicos_repair(file, sizeof file);
+                    if (ok) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), " / 세이브: %s", file);
+                    else snprintf(msg, sizeof msg, "%s", file);
+                }
+                tool_message = msg;
+            });
+    }
     header(r, "tools.charm", tr("Charm (only ones the game can make)"));
     CharmDraft &c = charm;
     const SaveEditSkill *one = nullptr, *two = nullptr;
@@ -1967,7 +1980,7 @@ std::vector<Row> main_rows() {
 #ifdef MHXX_CUSTOM_VULKAN
         header(r, "driver.header", "그래픽 드라이버");
         add_choice(r, "android.driver", "Vulkan 드라이버", c.android_driver,
-            {"기본 드라이버", "Turnip v32 (시험 단계)"}, [](int v) { c.android_driver = v; }, ini("VulkanDriver"));
+            {"기본 드라이버", "Turnip v32 (시험 단계)", "Turnip Duo v5.1 (시험 단계)"}, [](int v) { c.android_driver = v; }, ini("VulkanDriver"));
         r.back().help = "저장한 뒤 앱을 완전히 종료하고 다시 실행하세요. 화면 오류나 충돌이 생기면 기본 드라이버로 되돌리세요.";
 #endif
         header(r, "game.header", tr("Game files and mods"));
@@ -2807,11 +2820,13 @@ void settings_panel(bool *open) {
         ImGui::SetCursorScreenPos(tabs_start);
         float gutter = fw * 2.1f;
         float tabs_width = avail - gutter * 2;
-        int columns = tabs_width / fw < 50 ? std::min(4, nshown) : nshown;
+        // Same responsive navigation on Android and desktop. Avoid a tall three-row tab wall.
+        int columns = std::clamp((int)(tabs_width / (fw * 7.2f)), 1, std::min(6, nshown));
         float tabw = (tabs_width - ImGui::GetStyle().ItemSpacing.x * (columns - 1)) / columns;
-        float tabh = fw * (columns == nshown ? 2.7f : 2.1f);
+        float tabh = fw * 1.9f;
+        float titleh = fw * 1.65f;
         int lines = (nshown + columns - 1) / columns;
-        float header_height = tabh * lines + ImGui::GetStyle().ItemSpacing.y * (lines - 1);
+        float header_height = titleh + tabh * lines + ImGui::GetStyle().ItemSpacing.y * (lines - 1);
         auto *header = ImGui::GetWindowDrawList();
         {  // (over the rows scrolled under the tabs; inside the border, with the window's rounded top corners - the
            // right one left to the window where the scrollbar is)
@@ -2824,11 +2839,17 @@ void settings_panel(bool *open) {
                 look.game ? look.header : ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK, std::max(0.f, window->WindowRounding - border),
                 scrollbar ? ImDrawFlags_RoundCornersTopLeft : ImDrawFlags_RoundCornersTop);
         }
-        SettingsIcons::draw(header, ImVec2(tabs_start.x, tabs_start.y + (header_height - fw) * .5f), fw,
+        SettingsIcons::draw(header, ImVec2(tabs_start.x, tabs_start.y + (titleh - fw) * .5f), fw,
                             s.draft.button_icons, SettingsIcons::Left, 0);
         SettingsIcons::draw(
-            header, ImVec2(tabs_start.x + avail - fw * 1.5f, tabs_start.y + (header_height - fw) * .5f), fw,
+            header, ImVec2(tabs_start.x + avail - fw * 1.5f, tabs_start.y + (titleh - fw) * .5f), fw,
             s.draft.button_icons, SettingsIcons::Right, 0);
+        const char *page_title = tr(pages[s.page]);
+        header->AddText(ImVec2(tabs_start.x + gutter, tabs_start.y), look.accent_bright, "MHXX RECOMP");
+        float page_x = tabs_start.x + avail - gutter - ImGui::CalcTextSize(page_title).x;
+        if (page_x > tabs_start.x + gutter + fw * 13)
+            header->AddText(ImVec2(page_x, tabs_start.y), look.text_dim, page_title);
+        ImGui::SetCursorScreenPos(ImVec2(tabs_start.x + gutter, tabs_start.y + titleh));
         for (int k = 0; k < nshown; k++) {
             int i = shown[k];
             if (k % columns)

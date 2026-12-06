@@ -737,6 +737,14 @@ VkImageView vk_image_view(TexBackend *b, VkImageViewType type, VkFormat fmt, uin
         if (e->b == b && e->k1 == k1 && e->k2 == k2) return e->view;
         if (!e->b) break;
     }
+    if (fmt != b->format) {  // (which formats images are read as besides their own: once each)
+        static uint32_t seen[64];
+        static int nseen;
+        uint32_t key = (uint32_t)b->format << 16 | (uint32_t)fmt;
+        int i = 0;
+        while (i < nseen && seen[i] != key) i++;
+        if (i == nseen && nseen < 64) seen[nseen++] = key, LOG("[vk] images of format %d also viewed as %d\n", b->format, fmt);
+    }
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = b->image, .viewType = type,
                                 .format = fmt, .components = sw, .subresourceRange = {aspect, lv0, nlv, ly0, nly}};
     VkImageView v;

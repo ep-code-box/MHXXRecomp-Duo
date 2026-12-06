@@ -4,6 +4,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#ifdef __ANDROID__
+#define MHGU_DUAL_SCREEN 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -134,7 +138,7 @@ typedef struct {
     char save_location[256];  // [Application] SaveLocation (PC): the folder holding the save (save_0/), "" the default
                               // (%APPDATA%\MHGURecomp\save, ~/.local/share/MHGURecomp/save: main.c)
     char save_dir[256];       // [Android] SaveFolder: the folder holding the save (save_0/), "" the app's own (fs.c)
-    int android_driver;      // 0: system, 1: bundled Turnip v32 (restart required)
+    int android_driver;      // 0: system, 1: Turnip v32, 2: Turnip Duo v5.1 (restart required)
     char game_dir[256];       // [Android] GameFolder: the folder holding exefs/ and romfs/, "" the app's own (main.c)
 } Config;
 // The hub server used when ini Server is empty (runtime/net/ldn.c, server/): the project's public one (a VM; a DuckDNS

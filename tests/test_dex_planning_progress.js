@@ -26,7 +26,7 @@ const storage=new Map(),element={innerHTML:'',textContent:''};const ctx={console
 let html=read('android/res/raw/dex_builder.html').toString().split('<script>')[1].split('</script>')[0];html=html.slice(html.indexOf('const ix='));
 vm.runInContext(read('android/res/raw/dex_builder_core.js')+'\n'+read('android/res/raw/dex_field_core.js')+'\n'+html,ctx);
 assert.equal(vm.runInContext('CLASSES.find(x=>x[0]===4)[1]',ctx),'헤비보우건');assert.equal(vm.runInContext('CLASSES.find(x=>x[0]===6)[1]',ctx),'라이트보우건');
-vm.runInContext('window.setInventory(fixture)',ctx);assert(element.innerHTML.includes('체인 헤드'));assert(element.innerHTML.includes('추천 범위 하위'));
+vm.runInContext("window.setInventory(fixture);view='build';render()",ctx);assert(element.innerHTML.includes('체인 헤드'));assert(element.innerHTML.includes('추천 범위 하위'));
 vm.runInContext("suggestedTargets('starter')",ctx);
 (async()=>{await vm.runInContext('runSearch()',ctx);assert(element.innerHTML.includes('후보 비교'));assert(element.innerHTML.includes('바뀌는 장비'));assert(element.innerHTML.includes('부족 소재부터 보기'));
 vm.runInContext('applyCandidate(0,true);trackMissing()',ctx);assert(element.innerHTML.includes('필요 소재'));assert(storage.has('mhxx-farm-goals'));

@@ -104,6 +104,8 @@
 #define A_ITEMBAR_FN_PL_IS_LOCAL             0x478f14u  // GU 1.4.0: 0x47bcd0  (player) 1: the handler goes on
 #define A_ITEMBAR_FN_PL_BUSY                 0x478b5cu  // GU 1.4.0: 0x47b918  (player) 0: the handler goes on
 #define A_ITEMBAR_FN_ITEM_NEXT               0x4850d8u  // GU 1.4.0: 0x4880fc  (player, slot, 0 right / 1 left): the next slot holding an item
+// JP 1.5.1 f_4850d8: 0x485104 + 0x15d7364; ldr twice obtains the pouch manager.
+#define A_ITEMBAR_POUCH_MANAGER_SLOT          0x1a5c468u
 #define ITEMBAR_PORTED (A_ITEMBAR_FN_ITEM_BAR && A_ITEMBAR_FN_PL_IS_LOCAL && A_ITEMBAR_FN_PL_BUSY && A_ITEMBAR_FN_ITEM_NEXT)
 
 // ---- runtime/hle/kotrace.c
@@ -148,6 +150,13 @@
 #define A_REWARDBOX_FN_UPDATE                0x585848u  // GU 1.4.0: 0x588ee8  the quest rewards screen's update (screen, mode)
 #define A_REWARDBOX_G_PAD                    0x1a5af6cu // GOT -> sFestaPad singleton pointer -> object (two loads); GU 1.4.0: 0x1a3931c
 #define REWARDBOX_PORTED (A_REWARDBOX_FN_UPDATE && A_REWARDBOX_G_PAD)
+
+// Non-quest receipts: separately verified send states (selling states excluded).
+#define A_RECEIPTS_FN_GUEST 0x90575cu
+#define A_RECEIPTS_FN_TRADE 0x997f00u
+#define A_RECEIPTS_TRADE_G_MANAGER 0x1a5a82cu
+#define A_RECEIPTS_FN_WIDGET 0x3b3600u  // the shared reward list widget (Meownster Hunters' rewards): state u32 +0x10 3 take, 4 send to box
+#define A_RECEIPTS_FN_POUCH 0x90b634u  // a facility's "send items to the box" (pouch -> box) sub-update, state u32 +0x44 = 0 the list
 #define A_ATKSTEP_FN_UPDATE                  0x36678cu  // GU 1.4.0: 0x36919c  (attack) the generic attack update
 #define ATKSTEP_PORTED (A_ATKSTEP_FN_UPDATE && A_G_SYSTEM)
 #define URGENTCREDIT_PORTED (A_URGENTCREDIT_FN_URGENT && A_URGENTCREDIT_FN_UNLOCKED)

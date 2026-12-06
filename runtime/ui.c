@@ -308,7 +308,7 @@ void ui_init(void) {
     if (g_config.save_dir[0]) g_save_dir = g_config.save_dir;  // ([Android] SaveFolder: MHGU_SAVE_DIR still wins, fs.c)
     android_config_loaded();
 #ifdef MHXX_CUSTOM_VULKAN
-    SDL_setenv_unsafe("MHXX_TURNIP", g_config.android_driver ? "1" : "0", 1);
+    SDL_setenv_unsafe("MHXX_TURNIP", g_config.android_driver == 2 ? "2" : g_config.android_driver == 1 ? "1" : "0", 1);
     SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, "libmhxxvulkan.so");
 #endif
 #else

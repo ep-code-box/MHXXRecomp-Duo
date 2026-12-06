@@ -4,7 +4,11 @@
 #include "rt.h"
 #include "game/addr.h"
 #include "romfs.h"
+#include "shop_selection.h"
 #include <stdio.h>
+#include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
 
 static uint32_t dex_read32(uint32_t address) {
     return address && !(address & 3u) && kernel_mapped(address, 4) ? LD32(address) : 0;
@@ -24,6 +28,66 @@ JNIEXPORT jlong JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDe
     }
     return (jlong)(((uint64_t)active << 32) | ordered);
 }
+// The hunting horn (as the "Hunting Horn Melodies HUD" mod by Alixknd reads MHGU 1.4.0; the same places in MHXX 1.5.1):
+// our player = sPlayer +0x1c[sGameControl +0x30]; its data +0x13c4: +0x14c the weapon type (12 the horn), +0x16a the
+// horn's three notes (1..8). The player's +0x29dc: 29 song-effect slots (a byte each: which level is on), +0x29fc their
+// timers (floats, 60 fps frames), +0x2a70 each effect's full time, +0x3325 the notes just played (4 bytes, the
+// latest first). Null when the horn is not ours. Read only. Returned: notes[3], levels[29], seconds[29], played[4],
+// full[29], frames[29].
+static bool dex_heap(uint32_t a, uint32_t size) { return a >= HEAP_BASE && a < HEAP_MAX - size && !(a & 3u) && kernel_mapped(a, size); }
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nativeHorn(JNIEnv *env, jclass cls) {
+    (void)cls;
+    uint32_t gc = dex_read32(A_G_GAMECONTROL), sp = dex_read32(A_G_SPLAYER);
+    if (!dex_heap(gc, 0x34) || !dex_heap(sp, 0x2c)) return NULL;
+    uint32_t slot = LD32(gc + 0x30);
+    if (slot >= 4) return NULL;
+    uint32_t pl = LD32(sp + 0x1c + 4 * slot);
+    if (!dex_heap(pl, 0x3330)) return NULL;
+    uint32_t pd = LD32(pl + 0x13c4);
+    if (!dex_heap(pd, 0x180) || LD32(pd + 0x14c) != 12) return NULL;
+    enum { N = 3 + 29 * 2 + 4 + 29 * 2 };
+    jint out[N];
+    for (int k = 0; k < 3; k++) {
+        unsigned n = LD16(pd + 0x16a + 2 * k);
+        if (n < 1 || n > 8) return NULL;
+        out[k] = (jint)n;
+    }
+    for (int i = 0; i < 29; i++) {
+        float t; uint32_t bits = LD32(pl + 0x29fc + 4 * i); memcpy(&t, &bits, 4);
+        out[3 + i] = LD8(pl + 0x29dc + i);
+        out[3 + 29 + i] = t > 0 && t < 1e7f ? (jint)(t / 60.0f + 0.999f) : 0;  // whole seconds left
+        float m; bits = LD32(pl + 0x2a70 + 4 * i); memcpy(&m, &bits, 4);
+        out[3 + 58 + 4 + i] = m > 0 && m < 1e7f ? (jint)(m + 0.5f) : 0;            // the effect's full time
+        out[3 + 58 + 4 + 29 + i] = t > 0 && t < 1e7f ? (jint)(t + 0.5f) : 0;       // frames left
+    }
+    // the notes just played, the latest first (+0x3325, 4 bytes): how far into a song the player is
+    for (int k = 0; k < 4; k++) { unsigned n = LD8(pl + 0x3325 + k); out[3 + 58 + k] = n <= 8 ? (jint)n : 0; }
+    jintArray a = (*env)->NewIntArray(env, N);
+    if (a) (*env)->SetIntArrayRegion(env, a, 0, N, out);
+    return a;
+}
+JNIEXPORT jint JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexTown(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    uint32_t gc = dex_read32(A_G_GAMECONTROL);
+    if (gc < HEAP_BASE || gc >= HEAP_MAX - 0x4du || !kernel_mapped(gc + 0x4cu, 1)) return -1;
+    unsigned town = LD8(gc + 0x4cu);
+    return town <= 7 || town == 255 ? (jint)town : -1;
+}
+JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexShop(JNIEnv *env, jclass cls) {
+    (void)cls; ShopSelection s;
+    if (!shop_selection_read(&s)) return NULL;
+    char json[768]; int n = s.craft
+        ? snprintf(json, sizeof json, "{\"kind\":\"craft\",\"made\":%u,\"type\":%u,\"id\":%u,\"recipe\":{\"items\":[", s.craft == 2, s.cls, s.id)
+        : snprintf(json, sizeof json,
+        "{\"kind\":\"weapon\",\"cls\":%u,\"id\":%u,\"level\":%u,\"recipe\":{\"group\":%u,\"points\":%u,\"items\":[",
+        s.cls,s.id,s.level,s.group,s.points);
+    bool first = true;
+    for (unsigned i=0;i<4;i++) if (s.items[i]) {
+        n += snprintf(json+n,sizeof json-n,"%s[%u,%u]",first?"":",",s.items[i],s.quantities[i]); first=false;
+    }
+    snprintf(json+n,sizeof json-n,"]}}");
+    return (*env)->NewStringUTF(env,json);
+}
 // Fixed table IDs only: no arbitrary file paths are exposed to Java or WebView.
 JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexTextPath(JNIEnv *env, jclass cls, jint table, jboolean original) {
     (void)cls;
@@ -37,6 +101,7 @@ JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_native
     else if (table == 17) snprintf(relative,sizeof relative,"nativeNX/table/skillData_jpn.gmd");
     else if (table == 18) snprintf(relative,sizeof relative,"nativeNX/arc/resident.arc");
     else if (table == 19) snprintf(relative,sizeof relative,"nativeNX/arc/ui/equipMsgData.arc");
+    else if (table == 20) snprintf(relative,sizeof relative,"nativeNX/table/fueMusicInfData_jpn.gmd");
     else return NULL;
     const char *resolved;
     if (original) { extern const char *g_game_dir; snprintf(path,sizeof path,"%s/romfs/%s",g_game_dir,relative); resolved=path; }
@@ -44,3 +109,44 @@ JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_native
     return resolved ? (*env)->NewStringUTF(env,resolved) : NULL;
 }
 #endif
+
+// The game's icon atlas (resident.arc GUI\99_texture\HD_cmn_icon_GSM_NOMIP, 512x1024: grey icons the game tints) as
+// {w, h, ARGB pixels...} for the lower screen's own pictures: the item shapes in 48 px cells from y 416, ten a row
+// (shape s at s % 10, s / 10), the horn's note at the right. Null if not found.
+uint8_t *gametex_rgba(const char *arc, const char *name, uint32_t *w, uint32_t *h);
+static jintArray texture_pixels(JNIEnv *env, jstring jarc, const char *name);
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nativeAtlas(JNIEnv *env, jclass cls, jstring jarc) {
+    (void)cls;
+    return texture_pixels(env, jarc, "GUI\\99_texture\\HD_cmn_icon_GSM_NOMIP");
+}
+// The monsters' icons (resident.arc GUI\99_texture\HD_cmn_micon00 / 01_BM_MQ_NOMIP: 72 px cells, seven a row, in the
+// order of the game's monster names), sheet 0 or 1, as nativeAtlas.
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nativeMonsterSheet(JNIEnv *env, jclass cls, jstring jarc, jint sheet) {
+    (void)cls;
+    return texture_pixels(env, jarc, sheet ? "GUI\\99_texture\\HD_cmn_micon01_BM_MQ_NOMIP" : "GUI\\99_texture\\HD_cmn_micon00_BM_MQ_NOMIP");
+}
+static jintArray texture_pixels(JNIEnv *env, jstring jarc, const char *name) {
+    uint32_t w = 0, h = 0;
+    const char *arc = jarc ? (*env)->GetStringUTFChars(env, jarc, NULL) : NULL;  // (resident.arc, as the companion reads it)
+    // (a relative path is the app's files folder's, as Java opens it: SDL's own file opening takes a relative path on
+    // Android for one inside the APK, so it goes whole)
+    char full[1024];
+    if (arc && arc[0] && arc[0] != '/') {
+        char cwd[512];
+        snprintf(full, sizeof full, "%s/%s", getcwd(cwd, sizeof cwd) ? cwd : ".", arc);
+    } else snprintf(full, sizeof full, "%s", arc && arc[0] ? arc : "nativeNX/arc/resident.arc");
+    uint8_t *px = gametex_rgba(full, name, &w, &h);
+    LOG("[dexicons] %s from %s: %s (%ux%u)\n", name, full, px ? "read" : "not read", w, h);
+    if (arc) (*env)->ReleaseStringUTFChars(env, jarc, arc);
+    if (!px) return NULL;
+    jintArray out = (*env)->NewIntArray(env, (jsize)(2 + w * h));
+    jint *o = out ? (*env)->GetIntArrayElements(env, out, NULL) : NULL;
+    if (o) {
+        o[0] = (jint)w, o[1] = (jint)h;
+        for (uint32_t i = 0; i < w * h; i++)
+            o[2 + i] = (jint)((uint32_t)px[i * 4 + 3] << 24 | (uint32_t)px[i * 4] << 16 | (uint32_t)px[i * 4 + 1] << 8 | px[i * 4 + 2]);
+        (*env)->ReleaseIntArrayElements(env, out, o, 0);
+    }
+    free(px);
+    return out;
+}

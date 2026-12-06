@@ -7,6 +7,31 @@ import java.util.*;
 final class DexFieldGuide {
  private final JSONObject data;
  private final Map<Integer,JSONObject> monsters=new HashMap<>(),locations=new HashMap<>();
+ // A card for the battle panel (the middle's lower row): a line for each of the quest's large monsters (its icon's place,
+ // a tab, then the rest), the two
+ // elements its parts take most (their sum over the parts) and the part the equipped weapon's damage type does most
+ // to. Null: nothing known.
+ String weakness(JSONObject q,JSONObject save){
+  if(q==null)return null;
+  JSONObject qm=data.optJSONObject("questMonsters");JSONArray ids=qm==null?null:qm.optJSONArray(""+q.optInt("id"));
+  String[] keys={"fire","water","thunder","ice","dragon"},names={"불","물","번개","얼음","용"};
+  int cls=save==null?7:save.optInt("cls",7);String hit=(cls==4||cls==6||cls==10)?"shot":(cls==2||cls==12)?"impact":"cut";
+  StringBuilder out=new StringBuilder();Set<Integer> seen=new HashSet<>();
+  // the quest's large monsters: those its text names (questMonsters), then every one whose quest list has it
+  List<Integer> all=new ArrayList<>();for(int i=0;ids!=null&&i<ids.length();i++)all.add(ids.optInt(i));
+  int qid=q.optInt("id");for(JSONObject m:monsters.values()){JSONArray qs=m.optJSONArray("quests");for(int i=0;qs!=null&&i<qs.length();i++)if(qs.optInt(i)==qid){all.add(m.optInt("id"));break;}}
+  for(int id:all){if(seen.size()>=6)break;
+   JSONObject m=monsters.get(id);if(m==null||m.optBoolean("small")||!seen.add(id))continue;
+   JSONArray meat=m.optJSONArray("hitzones");if(meat==null||meat.length()==0){if(out.length()>0)out.append("\n");out.append(m.optInt("icon",-1)).append("\t").append(m.optString("name")).append("  정보 없음");continue;}
+   double[] sum=new double[5];JSONObject best=null;
+   for(int j=0;j<meat.length();j++){JSONObject z=meat.optJSONObject(j);if(z==null)continue;for(int e=0;e<5;e++)sum[e]+=z.optInt(keys[e]);if(best==null||z.optInt(hit)>best.optInt(hit))best=z;}
+   int a=0;for(int e=1;e<5;e++)if(sum[e]>sum[a])a=e;int b=a==0?1:0;for(int e=0;e<5;e++)if(e!=a&&sum[e]>sum[b])b=e;
+   if(out.length()>0)out.append("\n");
+   out.append(m.optInt("icon",-1)).append("\t").append(m.optString("name")).append("  ").append(names[a]).append(" > ").append(names[b]);
+   if(best!=null)out.append("  ").append(best.optString("part")).append(" ").append(best.optInt(hit));
+  }
+  return out.length()==0?null:out.toString();
+ }
  static DexFieldGuide load(Context c)throws Exception {
   int id=c.getResources().getIdentifier("dex_field","raw",c.getPackageName());
   try(InputStream in=c.getResources().openRawResource(id);ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -76,6 +101,14 @@ final class DexFieldGuide {
  String monsterMarks(JSONObject q,List<DexMapView.Mark> marks)throws Exception {
   int loc=questLocation(q);if(loc==0)return null;
   int small=smallTarget(q);
+  // several small species together ("A와 B / 합계 N마리"): every one the goal names, on one map
+  if(small==0&&q.optString("goal").contains("마리")){JSONArray all=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
+   Map<String,Integer> at=new TreeMap<>(new Comparator<String>(){public int compare(String a,String b){return Integer.parseInt(a)-Integer.parseInt(b);}});StringBuilder who=new StringBuilder();
+   for(int i=0;all!=null&&i<all.length();i++){JSONObject mon=monsters.get(all.optInt(i));if(mon==null||!mon.optBoolean("small")||!q.optString("goal").contains(mon.optString("name")))continue;
+    Map<String,Integer> here=smallAreas(q,mon.optInt("id"));if(here.isEmpty())continue;if(who.length()>0)who.append("·");who.append(mon.optString("name"));
+    for(Map.Entry<String,Integer> e:here.entrySet())at.put(e.getKey(),(at.containsKey(e.getKey())?at.get(e.getKey()):0)+e.getValue());}
+   if(!at.isEmpty()){for(Map.Entry<String,Integer> e:at.entrySet())marks.add(new DexMapView.Mark(e.getKey(),DexMapView.MOVE,e.getValue()+"마리"));
+    return who+": "+join(new LinkedHashSet<>(toInts(at.keySet())))+"번 구역에 나와요 · 숫자는 처음 배치된 마릿수 합계\n배치: 게임 퀘스트 데이터 · 잡은 뒤 다시 나오는 수는 달라요";}}
   if(small>0){Map<String,Integer> at=smallAreas(q,small);if(at.isEmpty())return monsters.get(small).optString("name")+": 이 퀘스트의 배치 자료가 없어요.";
    for(Map.Entry<String,Integer> e:at.entrySet())marks.add(new DexMapView.Mark(e.getKey(),DexMapView.MOVE,e.getValue()+"마리"));
    return monsters.get(small).optString("name")+": "+join(new LinkedHashSet<>(toInts(at.keySet())))+"번 구역에 나와요 · 숫자는 처음 배치된 마릿수\n배치: 게임 퀘스트 데이터 · 잡은 뒤 다시 나오는 수는 달라요";}

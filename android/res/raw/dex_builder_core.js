@@ -115,3 +115,42 @@ function materialPlan(build,ix,inv,choices={}){
  return {materials:Object.entries(mats).map(([id,need])=>({id:+id,need,owned:inv?.items?.[id]||0,missing:Math.max(0,need-(inv?.items?.[id]||0))})),steps,points,warnings};
 }
 if(typeof module!=='undefined')module.exports={makeIndex,calculate,fillDecos,searchBuilds,materialPlan,deficit,pieceSlots,equippedBuild,buildSummary,progressRarity};
+
+// One exact upgrade selected in the running game, rather than a forge route guessed from a base weapon.
+// The blacksmith's creation lists pass only the row's materials: the recipe with exactly these (armor, or a weapon made
+// from scratch) names the gear; several (a blade and a gunner piece of the same materials) are all offered.
+function shopCraft(selection,ix){
+ const r=selection.recipe;if(!r||!Array.isArray(r.items)||!r.items.length||r.items.length>4)return null;
+ // the creation list: the row names its equipment itself (type 1..5 an armor part, 7..21 a weapon class + 7)
+ const t0=selection.type,id0=selection.id;
+ if(selection.made===1&&Number.isInteger(t0)&&Number.isInteger(id0)&&id0>0){
+  if(t0>=1&&t0<=5)return {kind:'craft',found:[{kind:'armor',part:t0,id:id0}],items:r.items};
+  if(t0>=7&&t0<=21&&ix.weapons[(t0-7)+':'+id0])return {kind:'craft',found:[{kind:'weapon',cls:t0-7,id:id0,level:1}],items:r.items};
+ }
+ const want=r.items.map(x=>x[0]+'x'+x[1]).sort().join(',');const found=[];
+ for(const [key,list] of Object.entries(ix.data.recipes)){
+  const m=/^a:(\d):(\d+)$/.exec(key)||/^w:(\d+):(\d+):1$/.exec(key);if(!m||!list?.length)continue;
+  if(list[0].items.map(x=>x[0]+'x'+x[1]).sort().join(',')!==want)continue;
+  found.push(key[0]==='a'?{kind:'armor',part:+m[1],id:+m[2]}:{kind:'weapon',cls:+m[1],id:+m[2],level:1});
+ }
+ // (the list's type, as the upgrade list's: 7..21 a weapon class + 7, 1..5 an armor part; kept only if it leaves any)
+ const t=selection.type,narrow=found.filter(w=>t>=7&&t<=21?w.kind==='weapon'&&w.cls===t-7:t>=1&&t<=5?w.kind==='armor'&&w.part===t:false);
+ const list=narrow.length?narrow:found;
+ return list.length?{kind:'craft',found:list.slice(0,4),items:r.items}:null;
+}
+function shopWish(selection,ix){
+ if(selection&&selection.kind==='craft')return shopCraft(selection,ix);
+ if(!selection||selection.kind!=='weapon'||!Number.isInteger(selection.cls)||!Number.isInteger(selection.id)||!Number.isInteger(selection.level))return null;
+ const w=ix.weapons[selection.cls+':'+selection.id],r=selection.recipe;
+ if(!w||selection.level<1||selection.level>32||!r||!Array.isArray(r.items)||!r.items.length||r.items.length>4)return null;
+ if(!Number.isInteger(r.group)||r.group<0||r.group>65535||!Number.isInteger(r.points)||r.points<0||r.points>255)return null;
+ const items=[];for(const pair of r.items){if(!Array.isArray(pair)||pair.length!==2||!Number.isInteger(pair[0])||!Number.isInteger(pair[1])||!ix.items[pair[0]]||pair[0]<=0||pair[1]<1||pair[1]>255)return null;items.push([pair[0],pair[1]]);}
+ return {kind:'weapon',cls:selection.cls,id:selection.id,level:selection.level,shopRecipe:{items,group:r.group,points:r.points}};
+}
+function shopMaterialPlan(w,ix,inv){
+ const done=(inv?.gear||[]).some(g=>g.type===w.cls+7&&g.id===w.id&&g.level>=w.level);
+ if(done)return {materials:[],steps:[],points:[],warnings:[]};
+ const r=w.shopRecipe,totals={};for(const [id,n] of r.items)totals[id]=(totals[id]||0)+n;
+ return {materials:Object.entries(totals).map(([id,need])=>({id:+id,need,owned:inv?.items?.[id]||0,missing:Math.max(0,need-(inv?.items?.[id]||0))})),steps:[],points:r.group&&r.points?[{group:r.group,points:r.points}]:[],warnings:[]};
+}
+if(typeof module!=='undefined')Object.assign(module.exports,{shopWish,shopMaterialPlan,shopCraft});

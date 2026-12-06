@@ -83,6 +83,21 @@ static uint8_t *decode(const uint8_t *t, uint32_t n, uint32_t *ow, uint32_t *oh)
     return px;
 }
 
+// The texture <name> in the .arc <arc> (a RomFS path) as RGBA, w * h * 4 bytes (free it), or NULL
+uint8_t *gametex_rgba(const char *arc, const char *name, uint32_t *w, uint32_t *h) {
+    const char *path = arc[0] == '/' ? arc : romfs_host_path(arc);  // (a host path as it is)
+    SDL_IOStream *io = path ? SDL_IOFromFile(path, "rb") : NULL;
+    Sint64 n = io ? SDL_GetIOSize(io) : -1;
+    uint8_t *a = n > 12 ? malloc((size_t)n) : NULL;
+    bool ok = a && SDL_ReadIO(io, a, (size_t)n) == (size_t)n;
+    if (io) SDL_CloseIO(io);
+    uint32_t tn = 0;
+    uint8_t *t = ok ? member(a, (long)n, name, &tn) : NULL;
+    uint8_t *px = t ? decode(t, tn, w, h) : NULL;
+    free(t), free(a);
+    return px;
+}
+
 #define MAX_GAMETEX 16
 static struct { char key[200]; void *tex; uint32_t w, h; } loaded[MAX_GAMETEX];
 static int nloaded;

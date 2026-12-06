@@ -76,7 +76,7 @@ static void disable_overwolf_layers(void) {
 static void create_instance(void) {
 #ifdef MHXX_CUSTOM_VULKAN
     volkInitializeCustom((PFN_vkGetInstanceProcAddr)SDL_Vulkan_GetVkGetInstanceProcAddr());
-    LOG("[vk] requested Android driver: %s\n", g_config.android_driver ? "Turnip v32 (sysmem)" : "System");
+    LOG("[vk] requested Android driver: %s\n", g_config.android_driver == 2 ? "Turnip Duo v5.1" : g_config.android_driver == 1 ? "Turnip v32 (sysmem)" : "System");
 #endif
     disable_overwolf_layers();
     Uint32 n_sdl = 0;

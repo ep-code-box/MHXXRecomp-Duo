@@ -45,7 +45,7 @@
 #define BOX 0x62eeu
 #define BOX_SIZE 36u
 #define BOX_SLOTS 2000u
-#define PER_CAT 10
+#define PER_CAT 8  // (a Palico has at most 10 skills: its own 2, then 8; more and the game marks it (0x08 at +0xE0) and won't send it)
 #define MAX_SPECIAL 64
 
 static const uint16_t ITEMS[4] = {0x161, 0x162, 0x163, 0x164};
@@ -240,7 +240,7 @@ bool saveedit_ready(void) {
         if (c < 0 || nskl < 2) ok = false;
         for (int i = 0; i < c; i++) known[rd16(own + 10 + 6 * i) & 255] = known[rd16(own + 12 + 6 * i) & 255] = true;
         for (int i = 1; ok && i < nskl && i < 256; i++)
-            if (!known[i] && T.nspecial < MAX_SPECIAL) T.special[T.nspecial++] = i;
+            if (!known[i] && i != 96 && T.nspecial < MAX_SPECIAL) T.special[T.nspecial++] = i;  // (96: an empty skill slot)
         free(skl), free(own);
     }
     if (ok) {
@@ -431,6 +431,14 @@ static int count_dlc_palicos(void) {
 
 // The DLC Palicoes go into the special hire list (the save's shared part, body +0x2a: 50 records of CAT_SIZE, where
 // downloaded Palicoes wait to be hired), made from a distribution Palico there; the game hires them as its own.
+// DLCn's skills: the model's own two, then group n's (at most PER_CAT) of the skills only distribution Palicoes have
+static void dlc_skills(uint8_t *c, const uint8_t pair[2], int j) {
+    int k = 0;
+    c[0x48 + k++] = pair[0], c[0x48 + k++] = pair[1];
+    for (int i = j * PER_CAT; i < T.nspecial && i < (j + 1) * PER_CAT; i++) c[0x48 + k++] = (uint8_t)T.special[i];
+    c[0x57] = (uint8_t)k;
+    while (k < 12) c[0x48 + k++] = 96;
+}
 // list: SPECIAL_SLOTS records; next_id: the first Palico number not in use. NULL: done; else why not.
 static const char *special_plan(uint8_t *list, uint8_t next_id, int *groups_out) {
     const uint8_t *tmpl = NULL;
@@ -455,11 +463,7 @@ static const char *special_plan(uint8_t *list, uint8_t next_id, int *groups_out)
         memcpy(c, tmpl, CAT_SIZE);
         memset(c, 0, 32);
         snprintf((char *)c, 32, "DLC%d", j + 1);
-        int k = 0;
-        c[0x48 + k++] = pair[0], c[0x48 + k++] = pair[1];
-        for (int i = j * PER_CAT; i < T.nspecial && i < (j + 1) * PER_CAT; i++) c[0x48 + k++] = (uint8_t)T.special[i];
-        c[0x57] = (uint8_t)k;
-        while (k < 12) c[0x48 + k++] = 96;
+        dlc_skills(c, pair, j);
         c[0x5F] = (uint8_t)(next_id + j);
         memcpy(list + CAT_SIZE * empty[j], c, CAT_SIZE);
     }
@@ -490,6 +494,83 @@ bool saveedit_add_dlc_palicos(char *msg, int size) {
     }
     bool ok = write_save(s, out, msg, size);
     if (ok) snprintf(msg, size, "DLC1~DLC%d 냥이를 특별 고용 목록에 넣었어요 (스킬 %d개). 게임에서 동반자 고용 → 특별 고용으로 데려오세요", groups, T.nspecial);
+    free(s), free(out);
+    return ok;
+}
+
+// DLCn Palicoes made before the 10-skill limit was known (12 skills: the game marks them, 0x08 at +0xE0, and won't
+// send them to other hunters): their skills shared out again, 8 each, the mark cleared, and the DLCn now missing put
+// in the special hire list. Title only.
+int saveedit_dlc_palicos_broken(void) {
+    uint32_t base;
+    char msg[64];
+    uint8_t *s = read_save(&base, msg, sizeof msg);
+    if (!s) return -1;
+    int n = 0;
+    for (uint32_t i = 0; i < CAT_SLOTS; i++) {
+        const uint8_t *c = s + base + CATS + CAT_SIZE * i;
+        if (is_dlc_name(c) && (c[0x57] > 2 + PER_CAT || (c[0xE0] & 0x08))) n++;
+    }
+    for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+        const uint8_t *c = s + 36 + SPECIAL + CAT_SIZE * k;
+        if (is_dlc_name(c) && c[0x57] > 2 + PER_CAT) n++;
+    }
+    free(s);
+    return n;
+}
+bool saveedit_dlc_palicos_repair(char *msg, int size) {
+    if (!saveedit_at_title()) { snprintf(msg, size, "타이틀 메인 메뉴(CONTINUE 누르기 전)에서만 할 수 있어요"); return false; }
+    if (!saveedit_ready()) { snprintf(msg, size, "게임 표를 읽지 못했어요"); return false; }
+    uint32_t base;
+    uint8_t *s = read_save(&base, msg, size);
+    if (!s) return false;
+    uint8_t *out = malloc(SAVE_SIZE);
+    memcpy(out, s, SAVE_SIZE);
+    uint8_t *cats = out + base + CATS, *list = out + 36 + SPECIAL;
+    int groups = (T.nspecial + PER_CAT - 1) / PER_CAT, fixed = 0;
+    bool have[16] = {false};
+    const uint8_t *model = NULL;
+    for (int pass = 0; pass < 2; pass++)
+        for (uint32_t i = 0; i < (pass ? SPECIAL_SLOTS : CAT_SLOTS); i++) {
+            uint8_t *c = (pass ? list : cats) + CAT_SIZE * i;
+            if (!is_dlc_name(c)) continue;
+            int j = c[3] - '1';
+            uint8_t pair[2] = {c[0x48], c[0x49]};
+            if (j < groups) {
+                uint8_t before[CAT_SIZE];
+                memcpy(before, c, CAT_SIZE);
+                dlc_skills(c, pair, j);
+                if (!pass) c[0xE0] &= (uint8_t)~0x08;
+                fixed += memcmp(before, c, CAT_SIZE) != 0;
+                if (pass && !model) model = c;
+            }
+            if (j >= 0 && j < 16) have[j] = true;
+        }
+    // the DLCn no one has yet (more of them now: 8 skills each): into the special hire list, like the others there
+    int added = 0;
+    uint8_t next = hired_next_id(cats);
+    for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+        const uint8_t *c = list + CAT_SIZE * k;
+        if (cat_used(c) && c[0x5F] >= next) next = (uint8_t)(c[0x5F] + 1);
+    }
+    for (int j = 0; j < groups && model; j++) {
+        if (have[j]) continue;
+        uint32_t k = 0;
+        while (k < SPECIAL_SLOTS && cat_used(list + CAT_SIZE * k)) k++;
+        if (k == SPECIAL_SLOTS) break;
+        uint8_t c[CAT_SIZE];
+        memcpy(c, model, CAT_SIZE);
+        memset(c, 0, 32);
+        snprintf((char *)c, 32, "DLC%d", j + 1);
+        dlc_skills(c, model + 0x48, j);
+        c[0x5F] = next++;
+        memcpy(list + CAT_SIZE * k, c, CAT_SIZE);
+        added++;
+    }
+    bool ok = (fixed || added) && write_save(s, out, msg, size);
+    if (!fixed && !added) snprintf(msg, size, "고칠 DLC 냥이가 없어요");
+    else if (ok) snprintf(msg, size, "DLC 냥이 %d마리의 스킬을 10칸 안으로 다시 나눴어요%s. 이제 다른 헌터에게 보내 보세요", fixed,
+                          added ? " (모자란 냥이는 특별 고용 목록에 넣었어요)" : "");
     free(s), free(out);
     return ok;
 }
@@ -822,4 +903,79 @@ bool saveedit_live_add_dlc_palicos(char *msg, int size) {
     } else snprintf(msg, size, "%s", why);
     free(list), free(before), free(s);
     return !why;
+}
+
+// ---- the DLCn Palicoes' repair in the game's memory. The game reads the special hire list once, when it starts, and
+// writes it back with every save: a repair of the file alone is undone. So the Palico objects themselves (POBJ: the
+// name at +0x514, the record's 0x20..0xff at +0x240) named DLCn are found in the heap and given their 10 skills, the
+// hired ones' mark cleared; the DLCn the special hire list lacks are put in its empty places, copies of a DLC Palico
+// there (the special hire list's objects: bit 0x80 at +0xE0 without the hired bit 0x20). Title or in game.
+typedef struct { uint32_t at[64]; int n; } DlcSearch;
+static bool dlc_part(const uint8_t *p, const uint8_t *e, void *arg) {
+    DlcSearch *q = arg;
+    while (p + 32 <= e && q->n < 64) {
+        const uint8_t *h = memmem(p, (size_t)(e - p), "DLC", 3);
+        if (!h || h + 32 > e) break;
+        uint32_t g = H2G(h);
+        if (is_dlc_name(h) && zero(h + 5, 27) && g > POBJ_NAME && committed(g - POBJ_NAME, POBJ)) {
+            uint32_t o = g - POBJ_NAME;
+            const uint8_t *c = G2H(o + POBJ_DATA);  // (as a record: c[0x48..] the skills, c[0x57] their count)
+            if (c[0x57] >= 2 && c[0x57] <= 12 && LD32(o) && (c[0xE0] & 0x80)) q->at[q->n++] = o;
+        }
+        p = h + 1;
+    }
+    return q->n < 64;
+}
+bool saveedit_live_dlc_palicos_repair(char *msg, int size) {
+    if (!saveedit_ready()) { snprintf(msg, size, "게임 표를 읽지 못했어요"); return false; }
+    DlcSearch q = {{0}, 0};
+    heap_parts(dlc_part, &q);
+    int groups = (T.nspecial + PER_CAT - 1) / PER_CAT, fixed = 0, added = 0;
+    bool have[16] = {false};
+    uint32_t model = 0;
+    for (int i = 0; i < q.n; i++) {
+        uint32_t o = q.at[i];
+        uint8_t *c = G2H(o + POBJ_DATA), *name = G2H(o + POBJ_NAME);
+        int j = name[3] - '1';
+        bool special = !(c[0xE0] & 0x20);
+        if (special) { if (j < 16) have[j] = true; if (!model) model = o; }
+        if (j >= groups) continue;
+        uint8_t before[0x100];
+        memcpy(before + 0x20, c + 0x20, 0xe0);
+        uint8_t pair[2] = {c[0x48], c[0x49]};
+        dlc_skills(c, pair, j);
+        if (!special) c[0xE0] &= (uint8_t)~0x08;
+        fixed += memcmp(before + 0x20, c + 0x20, 0xe0) != 0;
+    }
+    if (model) {
+        // the list: the run of objects of the model's class around it, its numbers to go on from
+        uint32_t mark = LD32(model), first = model, last = model;
+        while (first >= POBJ && committed(first - POBJ, POBJ) && LD32(first - POBJ) == mark && (model - first) / POBJ < SPECIAL_SLOTS) first -= POBJ;
+        while (committed(last + POBJ, POBJ) && LD32(last + POBJ) == mark && (last - first) / POBJ + 1 < SPECIAL_SLOTS) last += POBJ;
+        uint8_t next = 0;
+        for (uint32_t o = first; o <= last; o += POBJ) {
+            const uint8_t *c = G2H(o + POBJ_DATA);
+            if (!zero(G2H(o + POBJ_NAME), 32) && c[0x5F] >= next) next = (uint8_t)(c[0x5F] + 1);
+        }
+        for (int i = 0; i < q.n; i++) { const uint8_t *c = G2H(q.at[i] + POBJ_DATA); if (c[0x5F] >= next) next = (uint8_t)(c[0x5F] + 1); }
+        for (int j = 0; j < groups; j++) {
+            if (have[j]) continue;
+            uint32_t o = first;
+            while (o <= last && !zero(G2H(o + POBJ_NAME), 32)) o += POBJ;
+            if (o > last) break;
+            memmove(G2H(o), G2H(model), POBJ);
+            char nm[32] = {0};
+            snprintf(nm, sizeof nm, "DLC%d", j + 1);
+            memcpy(G2H(o + POBJ_NAME), nm, 32);
+            uint8_t *c = G2H(o + POBJ_DATA), pair[2] = {c[0x48], c[0x49]};
+            dlc_skills(c, pair, j);
+            c[0x5F] = next++;
+            added++;
+        }
+    }
+    LOG("[saveedit] DLC repair in memory: %d DLC Palicoes found, %d fixed, %d added\n", q.n, fixed, added);
+    if (!q.n) { snprintf(msg, size, "게임 메모리에서 DLC 냥이를 찾지 못했어요"); return false; }
+    if (!fixed && !added) { snprintf(msg, size, "DLC 냥이는 이미 다 고쳐져 있어요 (DLC1~DLC%d)", groups); return false; }
+    snprintf(msg, size, "DLC 냥이 %d마리 고침%s. 게임에서 저장해야 남아요", fixed, added ? ", 모자란 냥이는 특별 고용 목록에 넣음" : "");
+    return true;
 }

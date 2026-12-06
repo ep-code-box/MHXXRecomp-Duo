@@ -45,7 +45,7 @@ import java.util.Locale;
 import java.util.Map;
 
 public class ImportActivity extends Activity {
-    public static final int GAME = 1, SAVE = 2, EXPORT = 3, FOLDER = 4, MOD_ZIP = 5, MOD_FOLDER = 6, GAME_FOLDER = 7;
+    public static final int GAME = 1, SAVE = 2, EXPORT = 3, FOLDER = 4, MOD_ZIP = 5, MOD_FOLDER = 6, GAME_FOLDER = 7, PORTABLE = 8;
     public static final int RUNNING = 0, DONE = 1, CANCELLED = 2, FAILED = 3;
     static final long SAVE_SIZE = 0x481dacL;  // MHXX Switch system (36-byte header + 3DS body).
     static final int PICK = 1, ALL_FILES = 2;
@@ -70,7 +70,7 @@ public class ImportActivity extends Activity {
 
     private String title() {
         return mode == GAME ? "Import game files" : mode == SAVE ? "Import save" : mode == EXPORT ? "Export save"
-            : mode == FOLDER ? "Save folder" : mode == GAME_FOLDER ? "Game files folder" : "Import mod";
+            : mode == FOLDER ? "Save folder" : mode == GAME_FOLDER ? "Game files folder" : mode == PORTABLE ? "MHXXRecomp 폴더" : "Import mod";
     }
 
     private volatile boolean stop;
@@ -85,6 +85,7 @@ public class ImportActivity extends Activity {
         super.onCreate(saved);
         if (saved != null) { end(CANCELLED); return; }  // (made again by the system: its dialogs are gone)
         picked = "";
+        if (mode == PORTABLE) { portable(); return; }
         String text = mode == GAME
             ? "Pick the folder that holds your dump's exefs and romfs folders (for example in Download). "
               + "They are copied into the app, replacing the game files it has. This takes a few minutes."
@@ -148,6 +149,7 @@ public class ImportActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == ALL_FILES) {  // back from Android's settings page for "All files access"
             if (allFiles()) finishFolder();
+            else if (mode == PORTABLE) end(CANCELLED);  // (not allowed: the usual choices instead)
             else fail("Without \"All files access\" the app can't use that folder, so " + (mode == GAME_FOLDER ? "nothing was changed." : "the save stays where it was."));
             return;
         }
@@ -709,6 +711,37 @@ public class ImportActivity extends Activity {
             .setNegativeButton("Cancel", on(CANCELLED)).show();
     }
 
+    // ------------------------------------------------------------------ the MHXXRecomp folder
+    // A fresh install with /sdcard/MHXXRecomp there (copied in by hand: data/ with exefs and romfs, mods/ with the Korean
+    // patch): the game files and the mods are used where they are, nothing copied - only "All files access" asked for.
+    static File portableDir() { return new File(Environment.getExternalStorageDirectory(), "MHXXRecomp"); }
+    private void portable() {
+        folderPath = portableDir().getPath();
+        if (allFiles()) { finishFolder(); return; }
+        dialog().setTitle(title())
+            .setMessage("기기의 MHXXRecomp 폴더에 게임 파일과 한글패치가 있어요. 복사하지 않고 그 자리에서 쓰려면 \"모든 파일 접근\" "
+                        + "허용이 필요해요. 다음 화면에서 이 앱을 켠 뒤 돌아와 주세요.")
+            .setPositiveButton("계속", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + getPackageName())), ALL_FILES);
+                    } catch (Exception e) { fail("안드로이드 설정을 열 수 없어요 (" + e + ")."); }
+                }
+            })
+            .setNegativeButton("다른 방법으로", on(CANCELLED)).show();
+    }
+    // the mods folder there for the game: env.txt (read at every start, runtime/platform/android.c), MHGU_MODS_DIR
+    private void useModsFolder(File mods) {
+        File env = new File(getExternalFilesDir(null), "env.txt");
+        StringBuilder kept = new StringBuilder();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(env))) {
+            for (String line; (line = r.readLine()) != null; ) if (!line.startsWith("MHGU_MODS_DIR=")) kept.append(line).append('\n');
+        } catch (IOException ignored) {}
+        kept.append("MHGU_MODS_DIR=").append(mods.getPath()).append('\n');
+        try (java.io.FileWriter w = new java.io.FileWriter(env)) { w.write(kept.toString()); } catch (IOException ignored) {}
+    }
+
     private boolean allFiles() { return Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager(); }
 
     // The folder that has exefs/main and romfs/: this one or one just inside it (data/, game/...), as an import takes it.
@@ -723,6 +756,16 @@ public class ImportActivity extends Activity {
 
     private void finishFolder() {
         File dir = new File(folderPath);
+        if (mode == PORTABLE) {
+            File root = gameRoot(new File(dir, "data"));
+            if (root == null) root = gameRoot(dir);
+            if (root == null) { fail(dir + " 안에 exefs와 romfs 폴더가 든 data 폴더가 없어요."); return; }
+            File mods = new File(dir, "mods");
+            if (mods.isDirectory()) useModsFolder(mods);
+            picked = root.getPath();
+            done("MHXXRecomp 폴더의 게임 파일" + (mods.isDirectory() ? "과 한글패치(mods)" : "") + "를 그대로 써요.");
+            return;
+        }
         if (mode == GAME_FOLDER) {
             File root = gameRoot(dir);
             if (root == null) { fail("That folder has no exefs and romfs folders in it. Pick the folder that holds both."); return; }

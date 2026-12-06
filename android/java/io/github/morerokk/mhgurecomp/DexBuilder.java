@@ -16,6 +16,9 @@ final class DexBuilder extends WebView {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final QuestOpener opener;
     private volatile boolean stopped;
+    private String shopContext="null";
+    void shopContext(String json){shopContext=json==null?"null":json;dispatchShopContext();}
+    private void dispatchShopContext(){if(!stopped)evaluateJavascript("window.setShopContext&&window.setShopContext("+safe(shopContext)+");",null);}
     private int questContext;
     private boolean openField;
     void inventorySnapshot(JSONObject snapshot){if(!stopped)evaluateJavascript("window.setInventory&&window.setInventory("+safe(snapshot.toString())+");",null);}
@@ -32,8 +35,8 @@ final class DexBuilder extends WebView {
         super(c);this.opener=opener;
         getSettings().setJavaScriptEnabled(true);getSettings().setDomStorageEnabled(true);
         getSettings().setAllowFileAccess(false);getSettings().setAllowContentAccess(false);getSettings().setBlockNetworkLoads(true);
-        setBackgroundColor(0xff10171d);addJavascriptInterface(new Bridge(),"MHXXBuilder");
-        setWebViewClient(new WebViewClient(){@Override public void onPageFinished(WebView v,String url){new Bridge().refresh();dispatchFieldContext();}});
+        setBackgroundColor(DexWindow.SCREEN);addJavascriptInterface(new Bridge(),"MHXXBuilder");
+        setWebViewClient(new WebViewClient(){@Override public void onPageFinished(WebView v,String url){new Bridge().refresh();dispatchFieldContext();dispatchShopContext();}});
         showNameStatus("게임의 패치 이름표를 불러오는 중이에요…",false);
         loadPatchedBuilder(0);
         ui.postDelayed(inbox,2000);
@@ -61,7 +64,7 @@ final class DexBuilder extends WebView {
     }};
     private boolean loadingNames;
     private void showNameStatus(String text,boolean retry){
-        String html="<html><body style='background:#10171d;color:#eee;font:24px sans-serif;padding:24px'>"+text+
+        String html="<html><body style='background:#120c07;color:#f2e6c4;font:24px sans-serif;padding:24px'>"+text+
             (retry?"<p><button style='font-size:24px;padding:16px' onclick='MHXXBuilder.reloadNames()'>다시 불러오기</button></p>":"")+"</body></html>";
         loadDataWithBaseURL("https://mhxx-dex.local/",html,"text/html","UTF-8",null);
     }

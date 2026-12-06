@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "Turnip Duo v5.1",
+  "description": "Turnip for the Retroid Pocket Duo (Adreno 722), vauzi 4.4-exp patch set",
+  "author": "vauzi, Duo tuning by sherft2607",
+  "packageVersion": "1",
+  "vendor": "Mesa",
+  "driverVersion": "Mesa 27.0.0 Vulkan 1.4.363",
+  "minApi": 28,
+  "libraryName": "libvulkan_freedreno.so"
+}

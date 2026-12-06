@@ -89,6 +89,9 @@ static uint32_t errno_result(void) {
 
 // Whole reads / writes: a network share (or Wine over one) may move fewer bytes per call than asked.
 static ssize_t pread_full(int fd, void *buf, size_t n, int64_t off) {
+#ifndef _WIN32
+    return (ssize_t)plat_pread_guest(fd, buf, n, off);
+#else
     size_t done = 0;
     while (done < n) {
         ssize_t r = pread(fd, (char *)buf + done, n - done, off + (int64_t)done);
@@ -98,6 +101,7 @@ static ssize_t pread_full(int fd, void *buf, size_t n, int64_t off) {
         done += (size_t)r;
     }
     return (ssize_t)done;
+#endif
 }
 static bool pwrite_full(int fd, const void *buf, size_t n, int64_t off) {
     size_t done = 0;

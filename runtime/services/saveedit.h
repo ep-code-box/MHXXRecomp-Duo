@@ -26,6 +26,8 @@ int saveedit_charm_slots(int src, int first, int v1, int second, int v2, int kin
 // Writes into the save (title screen only), after a backup; msg: what happened, in the menu's words.
 bool saveedit_add_charm(int src, int first, int v1, int second, int v2, int slots, char *msg, int size);
 bool saveedit_add_dlc_palicos(char *msg, int size);
+int saveedit_dlc_palicos_broken(void);                 // DLCn Palicoes with more than 10 skills (-1 no save)
+bool saveedit_dlc_palicos_repair(char *msg, int size);  // their skills shared out again, 8 each (title only)
 int saveedit_dlc_palicos_present(void);  // -1 unknown (no save), else how many DLCn Palicoes the save has
 uint8_t *saveedit_read_character(uint32_t *base);
 // Into the game's memory, for a character in play: a charm (the game's rules) into the equipment
@@ -33,6 +35,7 @@ uint8_t *saveedit_read_character(uint32_t *base);
 bool saveedit_in_game(void);
 bool saveedit_live_add_charm(int src, int first, int v1, int second, int v2, int slots, char *msg, int size);
 bool saveedit_live_add_dlc_palicos(char *msg, int size);  // (into the special hire list)
+bool saveedit_live_dlc_palicos_repair(char *msg, int size);  // (the hired ones and the special hire list's, in memory)
 bool saveedit_live_add_items(const int *ids, const int *counts, int n, char *msg, int size);  // the save file (malloc'd, 0x481dac bytes) and the character in use, or NULL
 
 #ifdef __cplusplus

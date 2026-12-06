@@ -32,7 +32,7 @@ final class DexMapView extends View {
  }
  /** location: a dex location id (night 101-104 = the day map); null when there is no map for it or nothing to mark. */
  static DexMapView create(Context c,int location,List<Mark> marks){
-  JSONObject all=maps(c);if(all==null||marks.isEmpty())return null;
+  JSONObject all=maps(c);if(all==null)return null;  // no marks: the bare map still shows the ground
   JSONObject m=all.optJSONObject(""+(location>=101&&location<=104?location-100:location));if(m==null)return null;
   byte[] png=Base64.decode(m.optString("png"),Base64.DEFAULT);Bitmap b=BitmapFactory.decodeByteArray(png,0,png.length);
   return b==null?null:new DexMapView(c,b,m.optJSONObject("areas"),marks);

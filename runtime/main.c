@@ -14,9 +14,11 @@
 #include "gamelib.h"
 #include "hle.h"
 #include "hle/itembar.h"
+#include "hle/hunterarts.h"
 #include "hle/mousecam.h"
 #include "kernel.h"
 #include "mods.h"
+#include "shop_selection.h"
 #include "engine_module.h"
 #include "app_actions.h"
 #include "net/discord.h"
@@ -86,6 +88,8 @@ static void boot(const char *root) {
     title_exit_init();  // (B on the title's Main Menu asks to quit: runtime/hle/title_exit.c)
     questskip_init();  // (R3 after a quest's clear returns at once: runtime/hle/questskip.c)
     atkstep_init();  // (attack windows at high frame rates: runtime/hle/atkstep.c)
+    shop_selection_init();
+    itemreceipts_init();
     rewardbox_init();  // (A held on the Reward Box: runtime/hle/rewardbox.c)
     urgentcredit_init();  // (Urgent quests count for all who clear them: runtime/hle/urgentcredit.c)
     mashrate_init();  // (mashing out of a stun at high frame rates: runtime/hle/mashrate.c)
@@ -96,6 +100,7 @@ static void boot(const char *root) {
     quickhunt_init();  // (debug, MHGU_QUICKHUNT: runtime/hle/quickhunt.c)
     camjit_init();  // (FSR: the main camera and its jitter: runtime/hle/camera_jitter.c)
     mousecam_init();  // (mouse look on the hunt camera's angles: runtime/hle/mousecam.c)
+    hunterarts_init();
     itembar_init();  // (the mouse wheel on the item bar: runtime/hle/itembar.c)
     emtrace_init();  // (debug, MHGU_EMTRACE: runtime/hle/emtrace.c)
     kotrace_init();  // (debug, MHGU_KOTRACE: runtime/hle/kotrace.c)

@@ -4,8 +4,8 @@
 // below (64 KB at a time), exactly as windows.c does with MEM_RESERVE + MEM_COMMIT.
 //
 // Differences from Windows worth knowing:
-// - No GetWriteWatch equivalent: plat_written_pages() reports "no write tracking" (-1), so the renderer checks
-//   texture / buffer contents itself instead of trusting a dirty-page list (runtime/nvn/vulkan/textures.c).
+// - Optional mprotect write tracking: only watched blocks fault once after a query.
+//   Off by default until Duo validation; without it the renderer checks texture/buffer hashes.
 // - Signal handlers are process-wide, so one SIGSEGV handler does both jobs: back a guest page, or report the fault.
 //   It is installed by plat_reserve_guest(), i.e. from main.c's constructor, before any guest code can run.
 // - No console to keep or free: with stderr not a terminal nobody is watching, so the log goes to log.txt.
@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sched.h>
 #include <spawn.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -111,8 +112,11 @@ static bool lazy_commit(uint64_t a) {
     return atomic_load(&g_chunk[idx]) == CHUNK_READY;  // (whoever won it backed the page: resume)
 }
 
+#include "write_watch_mprotect.inc"
+
 void (*plat_touch_hook)(uint64_t guest_addr, int write);
 static void fault_handler(int sig, siginfo_t *si, void *uc);
+static void install(int sig, const struct sigaction *sa);
 
 bool plat_reserve_guest(uint64_t base, uint64_t size) {
     void *p = mmap((void *)(uintptr_t)base, size, PROT_NONE,
@@ -123,8 +127,8 @@ bool plat_reserve_guest(uint64_t base, uint64_t size) {
     struct sigaction sa = {0};
     sa.sa_sigaction = fault_handler;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigaction(SIGSEGV, &sa, NULL);
-    sigaction(SIGBUS, &sa, NULL);
+    install(SIGSEGV, &sa);
+    install(SIGBUS, &sa);
     return true;
 }
 
@@ -132,14 +136,36 @@ void plat_commit(uint64_t addr, uint64_t size) {
     if (!size) return;
     uint64_t a = addr & ~(COMMIT_CHUNK - 1), e = (addr + size + COMMIT_CHUNK - 1) & ~(COMMIT_CHUNK - 1);
     for (uint64_t c = a; c < e && c < g_hi; c += COMMIT_CHUNK) lazy_commit(c);
+    wt_disarm(addr, size);
     if (e > g_hi)
         fprintf(stderr, "[plat] commit %llx+%llx past the guest window\n", (unsigned long long)addr,
                 (unsigned long long)size);
 }
 
 int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page) {
-    (void)addr; (void)size; (void)pages; (void)max; (void)page;
-    return -1;  // no write watching here: the renderer compares contents
+    if (atomic_load(&g_wt) > 0) return written_mprotect(addr, size, pages, max, page);
+    return -1;  // no write watching: the renderer compares contents
+}
+
+int64_t plat_pread_guest(int fd, void *dst, uint64_t n, int64_t off) {
+    uint8_t *to = dst, *buf = NULL;
+    uint64_t done = 0, step = n;
+    // (sync userfaultfd or mprotect tracking: the kernel's own write into a protected page fails, so read through a
+    // host buffer; its copy into guest memory faults as any store does, and the fault handler takes it)
+    static __thread uint8_t *bounce;
+    enum { BOUNCE = 256 << 10 };
+    bool kernel_safe = atomic_load(&g_wt) > 0;
+    if (kernel_safe && (bounce || (bounce = malloc(BOUNCE)))) buf = bounce, step = BOUNCE;
+    while (done < n) {
+        uint64_t k = n - done < step ? n - done : step;
+        ssize_t r = pread(fd, buf ? buf : to + done, (size_t)k, (off_t)(off + (int64_t)done));
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) return done ? (int64_t)done : -1;
+        if (r == 0) break;  // (end of the file)
+        if (buf) memcpy(to + done, buf, (size_t)r);
+        done += (uint64_t)r;
+    }
+    return (int64_t)done;
 }
 
 bool plat_committed(uint64_t addr, uint64_t *end) {
@@ -157,7 +183,7 @@ bool plat_committed(uint64_t addr, uint64_t *end) {
 
 int plat_protect(uint64_t addr, uint64_t size, int prot) {
     int p = prot == PLAT_PROT_NONE ? PROT_NONE : prot == PLAT_PROT_READ ? PROT_READ : PROT_READ | PROT_WRITE;
-    if (addr >= g_lo && addr < g_hi) plat_commit(addr, size);
+    if (addr >= g_lo && addr < g_hi) { plat_commit(addr, size); wt_forget(addr, size); }
     return mprotect((void *)(uintptr_t)addr, size, p) == 0 ? 0 : -1;
 }
 
@@ -192,6 +218,7 @@ void plat_init(void) {
     // nothing could put files in them over USB or adb (group ext_data_rw: the files folder's)
     umask(007);
     android_load_env();
+    wt_decide();
 #endif
 }
 
@@ -399,14 +426,38 @@ static const char *sig_name(int sig) {
     }
 }
 
+// The handlers there before ours (Android: debuggerd's, which writes the tombstone): a fault in code not ours - the
+// system WebView of the companion, say - goes to them, with its whole call stack, rather than to our report.
+static struct sigaction old_segv, old_bus, old_fpe, old_ill;
+static struct sigaction *old_action(int sig) {
+    return sig == SIGSEGV ? &old_segv : sig == SIGBUS ? &old_bus : sig == SIGFPE ? &old_fpe : sig == SIGILL ? &old_ill : NULL;
+}
+static void install(int sig, const struct sigaction *sa) {  // (installed again per thread: the one before kept once)
+    struct sigaction prev;
+    if (sigaction(sig, sa, &prev) == 0 && prev.sa_sigaction != sa->sa_sigaction) *old_action(sig) = prev;
+}
+static bool pc_is_ours(uint64_t pc) {
+    Dl_info self, at;
+    if (!dladdr((void *)(uintptr_t)&pc_is_ours, &self) || !dladdr((void *)(uintptr_t)pc, &at)) return true;  // (unknown: ours)
+    return at.dli_fbase == self.dli_fbase || (at.dli_fname && strstr(at.dli_fname, "mhgu"));
+}
+
 static void fault_handler(int sig, siginfo_t *si, void *uc) {
     ucontext_t *ctx = (ucontext_t *)uc;
     uint64_t fa = si && si->si_addr ? (uint64_t)(uintptr_t)si->si_addr : 0;
-    if ((sig == SIGSEGV || sig == SIGBUS) && lazy_commit(fa)) {  // (a guest page first touched: back it, resume)
+    int saved_errno = errno;
+    if (sig == SIGSEGV && wt_fault(fa)) { errno = saved_errno; return; }
+    if ((sig == SIGSEGV || sig == SIGBUS) && !wt_protected(fa) && lazy_commit(fa)) {  // (a guest page first touched: back it, resume)
         if (plat_touch_hook) plat_touch_hook(fa - g_lo, ctx_write(ctx));
         return;
     }
     uint64_t pc = ctx_pc(ctx), sp = ctx_sp(ctx), lr = 0, end = 0;
+    struct sigaction *old = old_action(sig);
+    if (old && !(fa >= g_lo && fa < g_hi) && !pc_is_ours(pc)) {  // (not ours: the handler before ours, the instruction again)
+        sigaction(sig, old, NULL);
+        errno = saved_errno;
+        return;
+    }
 #ifdef __aarch64__
     lr = ctx->uc_mcontext.regs[30];  // (the link register; x86-64: the return address a call left on the stack)
     (void)sp, (void)end;
@@ -429,6 +480,6 @@ void plat_crash_handler_install(void) {
     struct sigaction sa = {0};
     sa.sa_sigaction = fault_handler;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigaction(SIGFPE, &sa, NULL);
-    sigaction(SIGILL, &sa, NULL);
+    install(SIGFPE, &sa);
+    install(SIGILL, &sa);
 }

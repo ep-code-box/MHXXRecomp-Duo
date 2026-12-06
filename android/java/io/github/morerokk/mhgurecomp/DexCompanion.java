@@ -37,7 +37,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             if (!running) return;
             if (panel == null) attach();
             if (panel != null) {
-                try { panel.quest(MHGUActivity.nativeDexQuest()); }
+                try { panel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); panel.shop(MHGUActivity.nativeDexShop()); }
                 catch (UnsatisfiedLinkError ignored) { /* SDL loads libmain after onCreate. */ }
             }
             handler.postDelayed(this, 750);
@@ -84,21 +84,28 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     }
 
     static final class Panel extends Presentation {
-        private final int bg = Color.rgb(16, 23, 29), card = Color.rgb(29, 40, 48);
-        private final int white = Color.rgb(235, 240, 239), gold = Color.rgb(240, 198, 104);
+        // drawn as the battle panel and the game's own windows (DexWindow): dark brown, gold lines, red heading bands
+        private final int bg = DexWindow.SCREEN, card = DexWindow.PANEL;
+        private final int white = 0xfff2e6c4, gold = DexWindow.TITLE;
         private final HashMap<Integer,JSONObject> index = new HashMap<>();
         private final ArrayList<JSONObject> quests = new ArrayList<>();
         private final String[] categories = {"마을", "집회소", "마을 냥타", "집회소 냥타", "기타·이벤트"};
-        private LinearLayout root, content, filters;
-        private TextView status;
-        private ScrollView scroll;
+        private LinearLayout root, content, filters, left, right;
+        private final java.util.HashSet<Integer> openDone=new java.util.HashSet<>();
+        private ScrollView scroll, rightScroll;
+        private LinearLayout pane;
         private DexBuilder builder;
+        private DexBattlePanel battle;
+        private boolean battlePreferred;
         private DexFieldGuide fieldGuide;
         private final ArrayList<JSONObject> builds = new ArrayList<>();
+        private int town = -1, pendingTown = -1, townSamples;
+        private JSONObject progressRules = new JSONObject();
         private int section, progressGroup = 1, selectedBuild = -1, buildStage;
         private boolean keyOnly = true, mapTracked;
         private int mapQuest = -1;
         private Button follow, tab;
+        private final ArrayList<Button> navigation = new ArrayList<>();
         private int live, shown, category, stars = 1, page;
         private boolean pinned, browsing;
         private String error;
@@ -117,11 +124,12 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 try{final JSONObject snapshot=DexInventory.read(file);new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){
                     readingSave=false;if(!isShowing())return;saveSnapshot=snapshot;saveStamp=snapshot.optLong("saved");saveError=null;saveCleared.clear();
                     JSONArray bits=snapshot.optJSONArray("clearedIndices");if(bits!=null)for(int i=0;i<bits.length();i++)saveCleared.add(bits.optInt(i));
-                    if(builder!=null)builder.inventorySnapshot(snapshot);if(section==1)render();
-                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if(section==1&&isShowing())render();}});}
+                    if(builder!=null)builder.inventorySnapshot(snapshot);if(battle!=null)battle.inventorySnapshot(snapshot);if(section==1 || (section==0&&!pinned))render();
+                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if((section==1 || (section==0&&!pinned))&&isShowing())render();}});}
             }},"MHXXDex-progress-reader").start();
         }
         Panel(Context c, Display d) { super(c, d); }
+        private float density() { return getContext().getResources().getDisplayMetrics().density; }
         private int dp(float value) { return (int)(value * getContext().getResources().getDisplayMetrics().density + .5f); }
         private LinearLayout column() { LinearLayout l = new LinearLayout(getContext()); l.setOrientation(LinearLayout.VERTICAL); return l; }
         private LinearLayout row() { LinearLayout l = new LinearLayout(getContext()); l.setGravity(Gravity.CENTER_VERTICAL); return l; }
@@ -130,8 +138,10 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         }
         private Button button(String s, Runnable action) {
             Button b = new Button(getContext()); b.setText(s); b.setTextSize(12); b.setAllCaps(false);
-            b.setTextColor(white); b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(card));
-            b.setMinHeight(0); b.setMinimumHeight(dp(38)); b.setFocusable(false); b.setOnClickListener(new android.view.View.OnClickListener() { @Override public void onClick(android.view.View v) { action.run(); } }); return b;
+            b.setTextColor(white);b.setTypeface(null,Typeface.BOLD);b.setStateListAnimator(null);
+            b.setBackground(DexWindow.button(false,density()));
+            b.setIncludeFontPadding(false);b.setPadding(dp(12),dp(7),dp(12),dp(7));
+            b.setMinHeight(0); b.setMinimumHeight(dp(36)); b.setFocusable(false); b.setOnClickListener(new android.view.View.OnClickListener() { @Override public void onClick(android.view.View v) { action.run(); } }); return b;
         }
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);
@@ -141,16 +151,28 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             LinearLayout header = row(); TextView title = text("MHXX  도감",21,gold); title.setTypeface(null,Typeface.BOLD);
             header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             follow = button("자동 연동",new Runnable() { @Override public void run() {  pinned = !pinned; if (!pinned && live != 0) shown = live; render();  } }); header.addView(follow);
-            root.addView(header); status = text("수주한 퀘스트를 기다리는 중",12,Color.LTGRAY); root.addView(status);
+            root.addView(header);
             LinearLayout tabs = row();
-            tabs.addView(button("현재", new Runnable(){public void run(){section=0;browsing=false;if(!pinned&&live!=0)shown=live;render();}}),new LinearLayout.LayoutParams(0,-2,1));
-            tabs.addView(button("키퀘 진행", new Runnable(){public void run(){section=1;JSONObject q=index.get(live);if(q!=null){int g=q.optInt("group");if(g>=1&&g<=23)progressGroup=g;else if(g>=25&&g<=46)progressGroup=g-23;}render();}}),new LinearLayout.LayoutParams(0,-2,1));
-            tabs.addView(button("퀘스트", new Runnable(){public void run(){section=2;browsing=true;page=0;render();}}),new LinearLayout.LayoutParams(0,-2,1));
-            tabs.addView(button("찜",new Runnable(){public void run(){section=4;render();}}),new LinearLayout.LayoutParams(0,-2,1));
+            String[] labels={"현재", "전투", "찜"};
+            final int[] destinations={0,5,4};
+            for(int i=0;i<labels.length;i++){
+                final int destination=destinations[i];
+                Button nav=button(labels[i],new Runnable(){public void run(){shopAuto=false;section=destination;if(destination==0){pinned=false;browsing=false;shown=live;}render();}});
+                navigation.add(nav);
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(38),1);if(i>0)params.leftMargin=dp(6);
+                tabs.addView(nav,params);
+            }
             root.addView(tabs);
             filters=row(); root.addView(filters);
-            scroll = new ScrollView(getContext()); content=column(); scroll.addView(content); root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-            root.addView(text("터치로 도감 보기 · 게임패드는 위 게임에서 계속 사용",10,Color.GRAY)); setContentView(root);
+            // a gap between the filter buttons, so their gold corners don't touch
+            android.graphics.drawable.GradientDrawable gap=new android.graphics.drawable.GradientDrawable();gap.setSize(dp(6),1);gap.setColor(0);
+            filters.setDividerDrawable(gap);filters.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);filters.setPadding(0,dp(4),0,dp(2));
+            // two columns side by side, each scrolled on its own: the panel is wide; a page moves to the right one with right()
+            pane=row();pane.setGravity(Gravity.TOP);left=column();right=column();
+            scroll=new ScrollView(getContext());scroll.addView(left);rightScroll=new ScrollView(getContext());rightScroll.addView(right);
+            pane.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.leftMargin=dp(10);pane.addView(rightScroll,rp);
+            content=left; root.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+            setContentView(root);
             try {
                 int id=getContext().getResources().getIdentifier("dex_quests","raw",getContext().getPackageName());
                 if (id==0) throw new IllegalStateException("도감 데이터가 없는 빌드입니다.");
@@ -166,42 +188,54 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 JSONArray a=new JSONObject(new String(bytes.toByteArray(),"UTF-8")).getJSONArray("builds");
                 for(int i=0;i<a.length();i++)builds.add(a.getJSONObject(i));
             } catch(Exception e) { android.util.Log.e("MHXXDex","build guide data",e); }
+            try(InputStream in=getContext().getResources().openRawResource(getContext().getResources().getIdentifier("dex_progress","raw",getContext().getPackageName()))){
+                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1)out.write(b,0,n);progressRules=new JSONObject(out.toString("UTF-8"));
+            }catch(Exception e){android.util.Log.e("MHXXDex","progress rules",e);}
             try{fieldGuide=DexFieldGuide.load(getContext());}catch(Exception e){android.util.Log.w("MHXXDex","field guide",e);}
             render();
         }
-        void quest(long packed) {
+        void quest(long packed, int location) {
+            // Debounce temporary counter hooks; unknown/loading values retain the last stable town.
+            if(location!=pendingTown){pendingTown=location;townSamples=1;}else if(townSamples<2)townSamples++;
+            boolean moved=location>=0&&townSamples>=2&&town!=location;
+            if(moved)town=location;
             refreshSave(false);
-            int ordered=(int)packed, active=(int)(packed>>>32); int q=ordered>0?ordered:active;
-            if(q==live)return;
-            live=q; if(builder!=null)builder.fieldContext(q,false); if(!pinned && section==0){shown=q;render();}else status.setText(live==0?"수주한 퀘스트를 기다리는 중":"게임에서 읽은 퀘스트 #"+live+(pinned?" · 도감 고정 중":" · 자동 연동"));
+            int ordered=(int)packed, active=(int)(packed>>>32); int q=ordered>0?ordered:(location==255?active:0);if(battle!=null)battle.hunting(location==255&&q>0);
+            if(q==live&&!moved)return;
+            live=q; if(builder!=null)builder.fieldContext(q,false); if(section==5){render();return;} if(!pinned && section==0){shown=q;render();}
         }
-        private void addMap(JSONObject q,String head,java.util.List<DexMapView.Mark> marks){
-            DexMapView map=DexMapView.create(getContext(),fieldGuide.questLocation(q),marks);
-            if(map==null){if(head!=null)content.addView(text(head,14,white));return;}
-            // map on the left, its explanation on the right
-            LinearLayout pair=new LinearLayout(getContext());pair.setOrientation(LinearLayout.HORIZONTAL);pair.setGravity(Gravity.TOP);
-            pair.addView(map,new LinearLayout.LayoutParams(-2,-2));
-            if(head!=null){TextView t=text(head,15,white);t.setPadding(dp(12),dp(2),0,0);pair.addView(t,new LinearLayout.LayoutParams(0,-2,1f));}
-            LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.setMargins(0,dp(6),0,dp(6));content.addView(pair,pp);
+        /** The map alone, the column's width, in a window of the game's. */
+        private void mapOnly(JSONObject q,java.util.List<DexMapView.Mark> marks){
+            DexMapView map=DexMapView.create(getContext(),fieldGuide.questLocation(q),marks);if(map==null)return;
+            android.widget.FrameLayout frame=new android.widget.FrameLayout(getContext());frame.setBackground(DexWindow.drawable(card,density()));frame.setPadding(dp(5),dp(5),dp(5),dp(5));
+            frame.addView(map,new android.widget.FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(3),0,dp(4));content.addView(frame,lp);
         }
         private void block(String label,String value) {
             if(value==null || value.isEmpty())return;
-            LinearLayout l=column();l.setBackgroundColor(card);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(4));content.addView(l,lp);
-            TextView h=text(label,12,gold);h.setTypeface(null,Typeface.BOLD);l.addView(h);l.addView(text(value,16,white));
+            LinearLayout l=column();l.setBackground(DexWindow.drawable(card,density()));l.setPadding(dp(6),dp(6),dp(6),dp(4));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(6),0,dp(4));content.addView(l,lp);
+            l.addView(heading(label));l.addView(text(value,16,white));
         }
+        /** A heading as the game's: gold on a dark red band. */
+        private TextView heading(String label){TextView h=text(label,13,gold);h.setTypeface(null,Typeface.BOLD);h.setBackground(DexWindow.band(density()));return h;}
+        /** A section title between rows: the same band, the full width. */
+        private void section(String label,int color){TextView h=heading(label);h.setTextColor(color);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(10),0,dp(4));content.addView(h,lp);}
+        /** What follows goes to the right column. */
+        private void right(){content=right;rightScroll.setVisibility(android.view.View.VISIBLE);}
         private String rank(JSONObject q) {
             int n=q.optInt("stars"); return n>=11&&n<=14?"G★"+(n-10):"★"+n;
         }
         private void open(int id) {shown=id;pinned=true;browsing=false;section=0;render();}
         private String badge(JSONObject q) {
-            String kind=q.optString("kind");return kind.equals("key")?"◆ 키퀘  ":kind.equals("urgent")?"！ 긴급  ":"";
+            String kind=q.optString("kind");return kind.equals("normal")&&rule(q)!=null?"↳ 선행  ":kind.equals("key")?"◆ 키퀘  ":kind.equals("urgent")?"！ 긴급  ":"";
         }
         private int questColor(JSONObject q) {return q.optString("kind").equals("urgent")?Color.rgb(255,133,128):q.optString("kind").equals("key")?gold:white;}
         private void questLink(final JSONObject q) {
             Button b=button(badge(q)+q.optString("category")+" "+rank(q)+"  "+q.optString("title"),new Runnable(){public void run(){open(q.optInt("id"));}});
             b.setTextColor(questColor(q));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setPadding(dp(12),dp(8),dp(8),dp(8));
             if(!q.optString("kind").equals("normal"))b.setTypeface(null,Typeface.BOLD);
-            content.addView(b,new LinearLayout.LayoutParams(-1,-2));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(2),0,dp(2));content.addView(b,lp);
         }
         private String groupLabel(int g) {
             if(g<=10)return "마을 ★"+g;
@@ -209,26 +243,87 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             if(g==18)return "집회소 G급 진입";
             return "집회소 G★"+(g-18);
         }
-        private boolean checked(JSONObject q) {return saveSnapshot!=null&&saveCleared.contains(q.optInt("saveIndex",-1));}
+        private boolean checked(JSONObject q) {
+            if(saveSnapshot==null)return false;
+            if(saveCleared.contains(q.optInt("saveIndex",-1)))return true;
+            int alt=q.optInt("alternative");if(alt>0)for(JSONObject other:quests)if(other.optInt("alternative")==alt&&saveCleared.contains(other.optInt("saveIndex",-1)))return true;
+            return false;
+        }
+        private JSONObject rule(JSONObject q){JSONObject rules=progressRules.optJSONObject("requires");return rules==null?null:rules.optJSONObject(""+q.optInt("id"));}
+        private void prerequisites(JSONObject q, java.util.LinkedHashMap<Integer,JSONObject> out, java.util.HashSet<Integer> visiting){
+            if(!visiting.add(q.optInt("id")))return;JSONObject rule=rule(q);JSONArray needs=rule==null?null:rule.optJSONArray("needs");
+            if(needs!=null)for(int i=0;i<needs.length();i++){
+                JSONArray options=needs.optJSONArray(i);if(options==null)continue;JSONObject pick=null;
+                for(int j=0;j<options.length();j++){JSONObject candidate=index.get(options.optInt(j));if(candidate!=null){if(pick==null)pick=candidate;if(checked(candidate)){pick=candidate;break;}}}
+                if(pick!=null&&!checked(pick)){prerequisites(pick,out,visiting);out.put(pick.optInt("id"),pick);}
+            }
+        }
+        private void prerequisiteRows(){
+            java.util.LinkedHashMap<Integer,JSONObject> needed=new java.util.LinkedHashMap<>();
+            for(JSONObject q:quests)if(q.optInt("group")==progressGroup || (progressGroup>=2&&progressGroup<=5&&q.optInt("group")==5)){
+                if(!checked(q))prerequisites(q,needed,new java.util.HashSet<Integer>());
+            }
+            ArrayList<JSONObject> rows=new ArrayList<>();for(JSONObject q:needed.values())if(q.optInt("group")!=progressGroup&&q.optInt("stars")<=progressGroup)rows.add(q);
+            if(rows.isEmpty())return;
+            block("키퀘 해금에 필요한 선행 의뢰", "미완료 "+rows.size()+"개 · 위에서부터 진행하세요.\n촌장 의뢰는 마을 ★5 키퀘를 열기 위해 미리 진행하는 항목이에요.");
+            for(JSONObject q:rows){keyRow(q);JSONObject r=rule(q);if(r!=null)content.addView(text(r.optString("note"),12,Color.LTGRAY));}
+        }
+        private void dashboard(){
+            if(saveSnapshot!=null)progressGroup=DexProgressStage.group(town,saveSnapshot.optInt("villageStars",1),saveSnapshot.optInt("hubStars",1));
+            else progressGroup=DexProgressStage.hub(town)?11:1;
+            // Nakarkos cleared at HR7: show G-entry without claiming a new saved rank.
+            if(progressGroup==17&&index.get(10722)!=null&&checked(index.get(10722)))progressGroup=18;
+            if(live!=0&&index.get(live)!=null){section("수주한 퀘스트",gold);questLink(index.get(live));}
+            progress();
+        }
         private void keyRow(final JSONObject q) {
-            LinearLayout line=row();android.widget.CheckBox c=new android.widget.CheckBox(getContext());c.setFocusable(false);c.setButtonTintList(android.content.res.ColorStateList.valueOf(gold));c.setChecked(checked(q));
-            c.setEnabled(false);c.setAlpha(1f);
-            line.addView(c,new LinearLayout.LayoutParams(dp(42),dp(52)));
-            Button b=button(badge(q)+q.optString("title"),new Runnable(){public void run(){open(q.optInt("id"));}});b.setTextColor(questColor(q));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);line.addView(b,new LinearLayout.LayoutParams(0,-2,1));content.addView(line);
+            Button b=button((checked(q)?"✓  ":"○  ")+badge(q)+q.optString("title"),new Runnable(){public void run(){open(q.optInt("id"));}});
+            b.setTextColor(checked(q)?Color.LTGRAY:questColor(q));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMaxLines(2);
+            LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(0,dp(2),0,dp(2));content.addView(b,rowParams);
+            JSONObject unlock=rule(q);JSONArray needs=unlock==null?null:unlock.optJSONArray("needs");
+            // the prerequisites still needed are shown; the ones done fold into one line that opens them
+            ArrayList<String> finished=new ArrayList<>();
+            if(!checked(q)&&needs!=null)for(int i=0;i<needs.length();i++){
+                JSONArray options=needs.optJSONArray(i);if(options==null)continue;JSONObject first=null;boolean done=false;
+                for(int j=0;j<options.length();j++){JSONObject other=index.get(options.optInt(j));if(other!=null){if(first==null)first=other;done|=checked(other);}}
+                if(first==null)continue;
+                if(done)finished.add(first.optString("title"));else content.addView(text("선행 필요: "+first.optString("title"),12,gold));
+            }
+            if(!finished.isEmpty()){
+                final int id=q.optInt("id");final boolean open=openDone.contains(id);
+                TextView t=text((open?"▾ ":"▸ ")+"선행 완료 "+finished.size()+"개",12,Color.LTGRAY);
+                t.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(!openDone.remove(id))openDone.add(id);final int y=scroll.getScrollY(),ry=rightScroll.getScrollY();render();scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,y);rightScroll.scrollTo(0,ry);}});}});
+                content.addView(t);
+                if(open)for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
+            }
             if(q.optInt("alternative")!=0)content.addView(text("선택 묶음 "+q.optInt("alternative")+" · 같은 묶음 중 하나 완료",11,Color.LTGRAY));
         }
         private void progress() {
             filters.addView(button("세이브 갱신",new Runnable(){public void run(){refreshSave(true);}}));
-            filters.addView(button("미완료 단계",new Runnable(){public void run(){if(saveSnapshot!=null){int start=progressGroup<=10?1:11,end=progressGroup<=10?10:22;for(int g=start;g<=end;g++){java.util.HashSet<String> all=new java.util.HashSet<>(),done=new java.util.HashSet<>();for(JSONObject q:quests)if(q.optInt("group")==g){String key=q.optInt("alternative")>0?"alt"+q.optInt("alternative"):"id"+q.optInt("id");all.add(key);if(checked(q))done.add(key);}if(!all.isEmpty()&&done.size()<all.size()){progressGroup=g;break;}}render();}}}));
-            filters.addView(button(progressGroup<=10?"마을":"집회소",new Runnable(){public void run(){progressGroup=progressGroup<=10?11:1;render();}}));
-            filters.addView(button(groupLabel(progressGroup),new Runnable(){public void run(){progressGroup=progressGroup<=10?(progressGroup==10?1:progressGroup+1):(progressGroup==22?11:progressGroup+1);render();}}));
+            if(section==0)filters.addView(button("퀘스트 찾기",new Runnable(){public void run(){shopAuto=false;section=2;browsing=true;page=0;render();}}));
+            if(section!=0){
+            filters.addView(button("미완료 단계",new Runnable(){public void run(){section=1;if(saveSnapshot!=null){int start=progressGroup<=10?1:11,end=progressGroup<=10?10:22;for(int g=start;g<=end;g++){java.util.HashSet<String> all=new java.util.HashSet<>(),done=new java.util.HashSet<>();for(JSONObject q:quests)if(q.optInt("group")==g){String key=q.optInt("alternative")>0?"alt"+q.optInt("alternative"):"id"+q.optInt("id");all.add(key);if(checked(q))done.add(key);}if(!all.isEmpty()&&done.size()<all.size()){progressGroup=g;break;}}render();}}}));
+            filters.addView(button(progressGroup<=10?"마을":"집회소",new Runnable(){public void run(){section=1;progressGroup=progressGroup<=10?11:1;render();}}));
+            filters.addView(button(groupLabel(progressGroup),new Runnable(){public void run(){section=1;progressGroup=progressGroup<=10?(progressGroup==10?1:progressGroup+1):(progressGroup==22?11:progressGroup+1);render();}}));
+            }
             java.util.HashSet<String> total=new java.util.HashSet<>(),done=new java.util.HashSet<>();
             ArrayList<JSONObject> keys=new ArrayList<>();
             for(JSONObject q:quests)if(q.optInt("group")==progressGroup){keys.add(q);String k=q.optInt("alternative")>0?"alt"+q.optInt("alternative"):"id"+q.optInt("id");total.add(k);if(checked(q))done.add(k);}
-            block(groupLabel(progressGroup)+" · 키퀘", saveSnapshot==null?saveError:"저장 기준 완료  "+done.size()+" / "+total.size()+"\n"+saveSnapshot.optString("name")+" · "+new java.text.SimpleDateFormat("MM/dd HH:mm:ss",java.util.Locale.KOREA).format(new java.util.Date(saveStamp))+" 저장\n저장 파일 변경 시 자동 갱신 · 게임 세이브는 수정하지 않아요.");
-            for(JSONObject q:keys)keyRow(q);
+            block(groupLabel(progressGroup)+" · 키퀘", saveSnapshot==null?saveError:"저장 기준 완료  "+done.size()+" / "+total.size()+"\n"+saveSnapshot.optString("name")+" · "+new java.text.SimpleDateFormat("MM/dd HH:mm:ss",java.util.Locale.KOREA).format(new java.util.Date(saveStamp))+" 저장");
+            java.util.HashSet<String> displayed=new java.util.HashSet<>();
+            for(JSONObject q:keys)if(!checked(q)){
+                String signature=q.optInt("alternative")>0?"a"+q.optInt("alternative")+q.optString("title"):"id"+q.optInt("id");
+                if(!displayed.add(signature))continue;
+                keyRow(q);JSONObject r=rule(q);if(r!=null)content.addView(text(r.optString("note"),12,Color.LTGRAY));
+            }
+            if(!done.isEmpty())section("완료한 키퀘스트",Color.LTGRAY);
+            for(JSONObject q:keys)if(checked(q)){
+                String signature=q.optInt("alternative")>0?"a"+q.optInt("alternative")+q.optString("title"):"id"+q.optInt("id");
+                if(displayed.add(signature))keyRow(q);
+            }
             if(keys.isEmpty())block("진행 조건","이 구간의 키퀘스트 목록이 없어요. 관련 긴급퀘스트와 게임 내 NPC 대화를 확인하세요.");
-            if(progressGroup+24<=46){content.addView(text("다음 진행 관련 긴급퀘스트",17,Color.rgb(255,133,128)));for(JSONObject q:quests)if(q.optInt("group")==progressGroup+24)questLink(q);}
+            right();prerequisiteRows();
+            if(progressGroup+24<=46){section("다음 진행 관련 긴급퀘스트",Color.rgb(255,133,128));for(JSONObject q:quests)if(q.optInt("group")==progressGroup+24)keyRow(q);}
             content.addView(text("긴급퀘스트는 목록상 다음 단계에 표시될 수 있어요. 추가 의뢰·NPC 대화 조건도 확인하세요.",12,Color.LTGRAY));
         }
         private void buildList() {
@@ -247,24 +342,48 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             block("핵심 스킬",b.optString("skills"));block("운용 요점",b.optString("play"));block("세팅 조건",b.optString("conditions"));
             content.addView(text("참고: "+b.optString("author")+"\n"+b.optString("source"),10,Color.GRAY));
         }
-        @Override protected void onStop(){if(builder!=null){builder.destroy();builder=null;}super.onStop();}
+        @Override protected void onStop(){if(battle!=null)battle.releaseTouch();if(builder!=null){builder.destroy();builder=null;}super.onStop();}
+        private String shopSelection;
+        private boolean shopAuto;
+        void shop(String json) {
+            if(java.util.Objects.equals(shopSelection,json))return;
+            boolean entering=shopSelection==null&&json!=null;
+            shopSelection=json;
+            if(entering&&section==0&&!pinned){section=4;shopAuto=true;render();}
+            else if(json==null&&shopAuto&&section==4){shopAuto=false;section=0;render();}
+            if(builder!=null)builder.shopContext(json);
+        }
         private void render() {
             if(content==null)return;
-            follow.setText(pinned?"고정 해제":"자동 연동");
-            status.setText(live==0?"수주한 퀘스트를 기다리는 중 · 목록은 언제든 볼 수 있어요":"게임에서 읽은 퀘스트 #"+live+(pinned?"  ·  도감 고정 중":"  ·  자동 연동"));
-            root.getChildAt(0).setVisibility(section==4?android.view.View.GONE:android.view.View.VISIBLE);
-            status.setVisibility(section==4?android.view.View.GONE:android.view.View.VISIBLE);
-            if(section==4){
-                scroll.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);
-                if(builder==null){builder=new DexBuilder(getContext(),new DexBuilder.QuestOpener(){public void open(int id){Panel.this.open(id);}});root.addView(builder,root.getChildCount()-1,new LinearLayout.LayoutParams(-1,0,1));}
-                builder.setVisibility(android.view.View.VISIBLE);if(saveSnapshot!=null)builder.inventorySnapshot(saveSnapshot);builder.fieldContext(live,false);return;
+            for(int i=0;i<navigation.size();i++){
+                boolean selected=(i==0&&section!=4&&section!=5)||(i==1&&section==5)||(i==2&&section==4);
+                Button nav=navigation.get(i);nav.setTextColor(selected?gold:white);
+                nav.setBackground(DexWindow.button(selected,density()));
             }
-            scroll.setVisibility(android.view.View.VISIBLE);filters.setVisibility(android.view.View.VISIBLE);
+            follow.setText(pinned?"고정 해제":"자동 연동");
+            root.getChildAt(0).setVisibility(android.view.View.VISIBLE);
+            boolean showBattle = section==5 || (section==0 && !pinned && town==255 && live!=0 && battlePreferred);
+            if(battle!=null){if(!showBattle)battle.releaseTouch();battle.setVisibility(showBattle?android.view.View.VISIBLE:android.view.View.GONE);}
+            if(showBattle){
+                pane.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);filters.removeAllViews();
+
+                if(builder!=null)builder.setVisibility(android.view.View.GONE);
+                if(battle==null){battle=new DexBattlePanel(getContext());if(saveSnapshot!=null)battle.inventorySnapshot(saveSnapshot);root.addView(battle,new LinearLayout.LayoutParams(-1,0,1));}
+                battle.hunting(town==255&&live>0);
+                try{String w=fieldGuide==null?null:fieldGuide.weakness(index.get(live),saveSnapshot);battle.weakness(w);}catch(Exception ignored){}battle.setVisibility(android.view.View.VISIBLE);return;
+            }
+            if(section==4){
+                pane.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);
+                if(builder==null){builder=new DexBuilder(getContext(),new DexBuilder.QuestOpener(){public void open(int id){Panel.this.open(id);}});root.addView(builder,new LinearLayout.LayoutParams(-1,0,1));}
+                builder.setVisibility(android.view.View.VISIBLE);if(saveSnapshot!=null)builder.inventorySnapshot(saveSnapshot);builder.fieldContext(live,false);builder.shopContext(shopSelection);return;
+            }
+            pane.setVisibility(android.view.View.VISIBLE);filters.setVisibility(android.view.View.VISIBLE);
             if(builder!=null)builder.setVisibility(android.view.View.GONE);
-            content.removeAllViews();filters.removeAllViews();
-            scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,0);}});
+            left.removeAllViews();right.removeAllViews();rightScroll.setVisibility(android.view.View.GONE);content=left;filters.removeAllViews();
+            scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,0);rightScroll.scrollTo(0,0);}});
             if(error!=null){block("도감",error);return;}
             if(section==1){progress();return;}
+            if(section==0&&!pinned&&((town>=0&&town<=7)||live==0)){dashboard();return;}
             if(section==3){buildList();return;}
             if(section==2) {
                 filters.addView(button(categories[category],new Runnable() { @Override public void run() { category=(category+1)%categories.length;page=0;render(); } }));
@@ -273,36 +392,43 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 ArrayList<JSONObject> list=new ArrayList<>();
                 for(JSONObject q:quests)if(q.optString("category").equals(categories[category])&&(stars==0||q.optInt("stars")==stars)&&(!keyOnly||!q.optString("kind").equals("normal")))list.add(q);
                 int start=page*24;if(start>=list.size()){page=0;start=0;}
-                for(int i=start;i<Math.min(start+24,list.size());i++)questLink(list.get(i));
+                for(int i=start;i<Math.min(start+24,list.size());i++){if(i==start+12)right();questLink(list.get(i));}
                 if(list.isEmpty())block("퀘스트 목록","이 단계에는 표시할 퀘스트가 없어요.");
                 LinearLayout nav=row();nav.addView(button("이전",new Runnable() { @Override public void run() { if(page>0)page--;render(); } }));nav.addView(text((page+1)+" / "+Math.max(1,(list.size()+23)/24)+"   ·   "+list.size()+"개",12,white));nav.addView(button("다음",new Runnable() { @Override public void run() { if((page+1)*24<list.size())page++;render(); } }));content.addView(nav);return;
             }
             JSONObject q=index.get(shown);
             if(q==null){block("사냥 준비",shown==0?"퀘스트를 수주하면 이곳에 목표와 지역 정보가 표시돼요.\n아래 목록에서 퀘스트를 직접 골라 고정할 수도 있어요.":"이 퀘스트는 현재 도감에 없어요.\n퀘스트 번호: "+shown);return;}
-            TextView title=text(badge(q)+q.optString("title"),23,questColor(q));title.setTypeface(null,Typeface.BOLD);content.addView(title);
-            content.addView(text(q.optString("category")+"  "+rank(q)+"  ·  "+q.optString("stage")+"  ·  "+q.optInt("minutes")+"분",13,gold));
-            // the map first: it is what the lower screen is for during a hunt; the details follow
+            // the title and its line kept small and tight, so the whole map fits on the screen below them
+            TextView title=text(badge(q)+q.optString("title"),18,questColor(q));title.setTypeface(null,Typeface.BOLD);title.setPadding(dp(6),dp(2),dp(6),0);content.addView(title);
+            TextView info=text(q.optString("category")+"  "+rank(q)+"  ·  "+q.optString("stage")+"  ·  "+q.optInt("minutes")+"분",11,gold);info.setPadding(dp(6),0,dp(6),0);content.addView(info);
+            // left: the map (what the lower screen is for during a hunt), then the checks before going;
+            // right: the goals, the map's summary, the failure conditions, the story, then the links
+            String summary=null,extraSummary=null;
             if(fieldGuide!=null&&q.optInt("id")!=mapQuest){mapQuest=q.optInt("id");mapTracked=false;}
             if(fieldGuide!=null)try{
                 // one map for the quest's kind: delivery items, a small monster's spawns, or a large monster's areas
                 boolean delivery=DexFieldGuide.isDelivery(q);String tracked=getContext().getSharedPreferences("mhxx-dex-farm",Context.MODE_PRIVATE).getString("items","[]");
                 java.util.ArrayList<DexMapView.Mark> marks=new java.util.ArrayList<>();
-                String head=DexFieldGuide.isPoints(q)?fieldGuide.pointMarks(q,marks):delivery?fieldGuide.gatherMarks(q,tracked,marks,true):fieldGuide.monsterMarks(q,marks);
-                addMap(q,head,marks);
+                // the map always shows; a failure reading its marks leaves it bare
+                try{summary=DexFieldGuide.isPoints(q)?fieldGuide.pointMarks(q,marks):delivery?fieldGuide.gatherMarks(q,tracked,marks,true):fieldGuide.monsterMarks(q,marks);}
+                catch(Exception e){marks.clear();android.util.Log.w("MHXXDex","quest map marks",e);}
+                mapOnly(q,marks);
                 // tracked materials found here: one small button for their gathering areas
                 java.util.ArrayList<DexMapView.Mark> extra=new java.util.ArrayList<>();String extraHead=fieldGuide.gatherMarks(q,tracked,extra,false);
                 if(extraHead!=null&&!extra.isEmpty()){
                     content.addView(button(mapTracked?"★ 추적 소재 채집 구역 닫기":"★ 추적 소재 채집 구역 보기",new Runnable(){public void run(){mapTracked=!mapTracked;render();}}),new LinearLayout.LayoutParams(-1,-2));
-                    if(mapTracked)addMap(q,extraHead,extra);
+                    if(mapTracked){mapOnly(q,extra);extraSummary=extraHead;}
                 }
             }catch(Exception e){android.util.Log.w("MHXXDex","quest map",e);}
-            block("메인 목표",q.optString("goal"));
             if(fieldGuide!=null)try{block("사냥 전 확인",fieldGuide.briefing(q,saveSnapshot,getContext().getSharedPreferences("mhxx-dex-farm",Context.MODE_PRIVATE).getString("items","[]")));}catch(Exception e){android.util.Log.w("MHXXDex","quest briefing",e);}
+            right();
+            block("메인 목표",q.optString("goal"));
+            String sub=q.optString("sub");if(!sub.equals("없음")&&!sub.equals("-"))block("서브 목표",sub);
+            block("지도 요약",summary!=null?summary:fieldGuide==null?null:"이 퀘스트는 구역 자료가 없어 지도만 보여요.");block("추적 소재 채집 구역",extraSummary);
+            block("실패 조건",q.optString("failure"));block("의뢰인 · "+q.optString("client"),q.optString("description"));
             if(q.optInt("saveIndex",-1)>0&&saveSnapshot!=null)block("세이브 완료 기록",checked(q)?"완료한 퀘스트":"최근 저장에서는 미완료 · 실제 출현 여부와는 별개예요.");
             content.addView(button("몬스터 출현·이동 / 지역 채집 보기",new Runnable(){public void run(){section=4;render();builder.fieldContext(q.optInt("id"),true);}}),new LinearLayout.LayoutParams(-1,-2));
-            String sub=q.optString("sub");if(!sub.equals("없음")&&!sub.equals("-"))block("서브 목표",sub);
             if(q.optString("kind").equals("key") || q.optString("kind").equals("urgent"))content.addView(button("이 단계의 키퀘 진행 보기",new Runnable(){public void run(){int g=q.optInt("group");progressGroup=g<=23?g:g-23;section=1;render();}}),new LinearLayout.LayoutParams(-1,-2));
-            block("실패 조건",q.optString("failure"));block("의뢰인 · "+q.optString("client"),q.optString("description"));
         }
     }
 }

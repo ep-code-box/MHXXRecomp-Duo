@@ -37,12 +37,25 @@ int main(int argc, char **argv) {
     set_env("MHGU_FOV", "1.6");
     set_env("MHGU_FRAMERATE", "144.5");
     Config initial = g_config;
+    // Numeric device defaults are sizes, never the spelling for Auto.
+    Config sizes = initial;
+    const ConfigSetting *render_size = config_setting("RenderResolution");
+    char size_text[64];
+    assert(config_parse(render_size, "1280x720", &sizes));
+    assert(sizes.render_w == 1280 && sizes.render_h == 720);
+    config_format(render_size, &sizes, size_text, sizeof size_text);
+    assert(!strcmp(size_text, "1280x720"));
+    assert(config_parse(render_size, "Auto", &sizes));
+    assert(!sizes.render_w && !sizes.render_h);
+    config_format(render_size, &sizes, size_text, sizeof size_text);
+    assert(!strcmp(size_text, "Auto"));
+
     config_load();
     Config c = config_editable();
     assert(c.width == 0 && c.height == 0 && c.render_w == 0 && c.render_h == 0);
     assert(fabsf(c.fov - 1.1f) < 0.001f);
     assert(g_config.width == 900 && fabsf(g_config.fov - 1.6f) < 0.001f);
-    assert(c.hp.quests == 2 && c.language == 0 && c.button_icons == 0);
+    assert(c.hp.quests == 2 && c.language == initial.language && c.button_icons == initial.button_icons);
     assert(!config_restart_required(&c)); // Raw Auto/Desktop survives environment resolution.
     assert(fabsf(config_live_fov()-1.6f)<0.001f && fabsf(config_live_fps()-144.5f)<0.001f);
     Config volume_only=c; volume_only.volume=35;
@@ -110,7 +123,7 @@ int main(int argc, char **argv) {
     bad.menu_scale=201;assert(!config_save(&bad,error,sizeof error));
     bad = c; bad.button_icons = 3;
     assert(!config_save(&bad, error, sizeof error));
-    bad = c; bad.language = 2;
+    bad = c; bad.language = 999;
     assert(!config_save(&bad, error, sizeof error));
     bad = c; bad.fov = NAN;
     assert(!config_save(&bad, error, sizeof error));

@@ -54,6 +54,10 @@ def build(game,patch):
   quests.append(dict(id=qid,title=t[0],client=t[1],description=t[2],others=t[3],goal=t[4],failure=t[5],sub=t[6],category=cat,stars=stars,stage=places[stage_entries[stage]] if stage in stage_entries else '지역 %d'%stage,minutes=b[22],group=group,alternative=alternatives.get(qid,0),saveIndex=save_indices.get(qid,-1),kind='key' if 1<=group<=23 else 'urgent' if 24<=group<=46 else 'normal'))
  assert len(quests)>1000
  for id,needle in [(107,'쟈기'),(206,'무법자')]:assert needle in next(q for q in quests if q['id']==id)['title']
+ rules=json.loads((Path(__file__).resolve().parents[1]/'android/res/raw/dex_progress.json').read_text())
+ for q in quests:
+  if str(q['id']) in rules['keys']:
+   q['gameGroup']=q['group'];q['group']=rules['keys'][str(q['id'])];q['kind']='key'
  return dict(format=1,game='MHXX 일본판 1.5.1 · 한글패치 v2',quests=quests,disabled_by_patch=disabled)
 
 if __name__=='__main__':

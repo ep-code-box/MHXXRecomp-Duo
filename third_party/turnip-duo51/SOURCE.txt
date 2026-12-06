@@ -1,0 +1,7 @@
+Turnip Duo v5.1 — unmodified official release binary.
+https://github.com/sherft2607/turnip-adreno722-duo/releases/tag/5.1
+https://github.com/sherft2607/turnip-adreno722-duo
+Authors: vauzi; Duo tuning by sherft2607. Mesa MIT license.
+Archive SHA256: f8d7ff8abb0493d1b4ba99094509548f97d944682fabe504c08192707f9ad11e
+Library SHA256: 1bca0d5b04ff007be5dce831eaf87490598ac858a208e4b3e3f44af313a9ec89
+Packaged as libturnip_duo51.so. Selection is per process; restart required.

@@ -1,10 +1,10 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:"><style>
-:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#10171d;color:#edf2ef;font:15px sans-serif}button,select{font:inherit;color:inherit;background:#24333d;border:1px solid #40505a;border-radius:8px;padding:10px;min-height:42px}button{cursor:pointer}button:disabled{opacity:.5}.gold{color:#f0c668}.muted{color:#a9b5ba;font-size:12px}.bad{color:#ff9690}.good{color:#a3d5a4}.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.fixed{position:sticky;top:0;background:#10171d;padding:8px;z-index:2;border-bottom:1px solid #34444b}.card{background:#1d2830;border-radius:10px;padding:12px;margin:9px 8px}h2{font-size:20px;margin:5px 0 10px}h3{font-size:16px;margin:6px 0 10px}.chip{padding:8px;font-size:13px;flex:initial}.selected{border:2px solid #f0c668;background:#3b3426}.line{padding:9px 0;border-bottom:1px solid #34434b}.small{font-size:12px}label{display:block;margin:8px 0}select{width:100%}.tag{color:#f0c668;font-weight:bold}.urgent{color:#ff9690}.targets{display:flex;gap:7px;flex-wrap:wrap}.targets button{font-size:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.full{width:100%}.material{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}.points{display:flex;justify-content:space-between;gap:8px}.source{padding:9px;border-left:3px solid #f0c668;margin:7px 0}.source button{text-align:left;width:100%}details{margin-top:8px}summary{padding:8px;cursor:pointer}.summary{font-weight:bold}.note{white-space:pre-line}footer{padding:12px}.scrollx{overflow-x:auto}
-.map{position:relative;margin:8px 0;background:#0b0f12;border-radius:8px;overflow:hidden}.map img{width:100%;display:block;image-rendering:pixelated}.mk{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:3px solid;box-shadow:0 0 0 2px #000a;pointer-events:none}.mk.thin{border-width:2px;border-style:dashed}.mt{position:absolute;transform:translate(-50%,0);font-size:11px;font-weight:bold;padding:0 4px;border-radius:6px;white-space:nowrap;color:#10171d;pointer-events:none}.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:4px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin-right:4px;vertical-align:-1px}
-.sel{width:100%;text-align:left}.overlay{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end}.sheet{background:#1d2830;width:100%;max-height:80vh;overflow:auto;padding:8px;border-radius:12px 12px 0 0}.sheet .row{position:sticky;top:0;background:#1d2830;padding-bottom:6px}.opt{display:block;width:100%;text-align:left;margin:3px 0}.opt.on{border-color:#f0c668;color:#f0c668}
-.bar{height:8px;background:#34434b;border-radius:4px;margin:6px 0;overflow:hidden}.bar i{display:block;height:100%;background:#a3d5a4}
+:root{color-scheme:dark;--studs:linear-gradient(#c9a44a,#c9a44a) 0 0/5px 5px no-repeat,linear-gradient(#c9a44a,#c9a44a) 100% 0/5px 5px no-repeat,linear-gradient(#c9a44a,#c9a44a) 0 100%/5px 5px no-repeat,linear-gradient(#c9a44a,#c9a44a) 100% 100%/5px 5px no-repeat}*{box-sizing:border-box}body{margin:0;background:#120c07;color:#f2e6c4;font:12px sans-serif}button,select{--f:#3a2414;font:inherit;font-weight:bold;color:#fff;background:var(--studs),var(--f);border:2px solid #1b120a;box-shadow:inset 0 0 0 1.2px #c9a44a;border-radius:0;padding:6px 11px;min-height:36px}button:active{--f:#7a5a1c}button{cursor:pointer}button:disabled{opacity:.5}.gold{color:#f0c668}.muted{color:#a89a80;font-size:10px}.bad{color:#ff9690}.good{color:#a3d5a4}.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.fixed{position:sticky;top:0;background:#120c07;padding:4px 0 6px;z-index:2;border-bottom:1px solid #5a4426}.card{--f:#2a1a0e;background:var(--studs),var(--f);border:2px solid #1b120a;box-shadow:inset 0 0 0 1.2px #c9a44a;padding:10px;margin:6px 0}.card>h2:first-child,.card>h3:first-child{margin:-4px -4px 8px}h2,h3{background:#5a2418;border:1px solid #c9a44a;color:#f0c668;padding:4px 10px}h2{font-size:16px;margin:4px 0 8px}h3{font-size:13px;margin:4px 0 8px}.chip{padding:8px;font-size:13px;flex:initial}.selected{--f:#7a5a1c;color:#f0c668}.line{padding:6px 0;border-bottom:1px solid #ffffff14}.small{font-size:12px}label{display:block;margin:8px 0}select{width:100%}.tag{color:#f0c668;font-weight:bold}.urgent{color:#ff9690}.targets{display:flex;gap:7px;flex-wrap:wrap}.targets button{font-size:12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.full{width:100%}.material{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}.points{display:flex;justify-content:space-between;gap:8px}.source{padding:8px;border-left:2px solid #c9a44a;margin:5px 0;background:#2a1a0e}.source button{text-align:left;width:100%}details{margin-top:8px}summary{padding:8px;cursor:pointer}.summary{font-weight:bold}.note{white-space:pre-line}footer{padding:12px}.scrollx{overflow-x:auto}
+.map{position:relative;margin:8px 0;background:#0b0805;border:2px solid #1b120a;box-shadow:0 0 0 1px #c9a44a;overflow:hidden}.map img{width:100%;display:block;image-rendering:pixelated}.mk{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:3px solid;box-shadow:0 0 0 2px #000a;pointer-events:none}.mk.thin{border-width:2px;border-style:dashed}.mt{position:absolute;transform:translate(-50%,0);font-size:11px;font-weight:bold;padding:0 4px;border-radius:6px;white-space:nowrap;color:#120c07;pointer-events:none}.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:4px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin-right:4px;vertical-align:-1px}
+.sel{width:100%;text-align:left}.overlay{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end}.sheet{background:#2a1a0e;border-top:2px solid #c9a44a;width:100%;max-height:80vh;overflow:auto;padding:8px}.sheet .row{position:sticky;top:0;background:#2a1a0e;padding-bottom:6px}.opt{display:block;width:100%;text-align:left;margin:3px 0}.opt.on{--f:#7a5a1c;color:#f0c668}
+.bar{height:8px;background:#1b120a;border:1px solid #5a4426;margin:6px 0;overflow:hidden}.bar i{display:block;height:100%;background:#a3d5a4}
 .wishrow{align-items:center;border-bottom:1px solid #ffffff14;padding:4px 0}.wishrow button{flex:0 0 auto;min-width:6em}</style></head><body>
-<div class="fixed"><div class="row"><button onclick="view='wish';render()">찜 목록</button><button onclick="view='field';render()">사냥·채집</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="muted" style="padding-top:8px">최근 저장 데이터를 불러오는 중…</div></div>
+<div class="fixed"><div class="row"><button onclick="view='wish';render()">찜 목록</button><button onclick="view='field';render()">사냥·채집</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="bad" style="padding-top:5px" hidden></div></div>
 <main id="app"></main>
 <script>const EQUIPMENT=/*EQUIPMENT*/null;const QUEST_DATA=/*QUESTS*/null;const FIELD_DATA=/*FIELD*/null;const MAP_DATA=/*MAPS*/null;/*CORE*//*FIELD_CORE*/
 const ix=makeIndex(EQUIPMENT),quests=Object.fromEntries(QUEST_DATA.quests.map(q=>[q.id,q]));
@@ -19,8 +19,8 @@ function skillName(t,at){return ix.skills[t]?.tiers.find(x=>x.at===at)?.name||ix
 function button(s,js,cls=''){return `<button class="${cls}" onclick="${js}">${esc(s)}</button>`;}
 function refreshInventory(){if(window.MHXXBuilder)MHXXBuilder.refresh();else message='앱에서 최근 세이브를 불러와 주세요.';}
 window.setInventory=function(data){
- if(data.error){document.getElementById('saveStatus').textContent=data.error;return;}
- inv=data;document.getElementById('saveStatus').textContent=`${data.name} · ${new Date(data.saved).toLocaleString('ko-KR')} 저장 기준 · 플레이 중 획득분은 다음 저장 후 반영`;
+ const line=document.getElementById('saveStatus');line.hidden=!data.error;if(data.error){line.textContent=data.error;return;}
+ inv=data;
  if(!inventoryLoaded){if(draft&&draft.character===data.name&&draft.build?.armor?.length===5){build=draft.build;targets=draft.targets||[];choices=draft.choices||{};rarity=draft.rarity||3;ownedOnly=draft.ownedOnly===true;}else loadEquipped();inventoryLoaded=true;}syncWishGoals();render();
 };
 function loadEquipped(){
@@ -174,7 +174,7 @@ function emptyBuild(cls){return {cls,style:build.style,weapon:null,charm:null,ar
 function wishBuild(w){if(w.kind==='build')return w.build;const b=emptyBuild(w.cls??build.cls);if(w.kind==='deco')b.decos[0]=Array(w.count||1).fill(w.id);else if(w.kind==='weapon')b.weapon={cls:w.cls,id:w.id,level:w.level};else b.armor[w.part-1]=w.id;return b;}
 function wishKey(w){return w.kind==='deco'?'d:'+w.id:w.kind==='build'?'b:'+w.name:w.kind==='weapon'?'w:'+w.cls+':'+w.id:'a:'+w.part+':'+w.id;}
 function wishName(w){if(w.kind==='deco')return (ix.decos[w.id]?.name||'장식주 #'+w.id)+' ×'+(w.count||1);if(w.kind==='build')return w.name;if(w.kind==='weapon')return (ix.weapons[w.cls+':'+w.id]?.name||'무기 #'+w.id)+' Lv'+w.level;return ix.armor[w.part+':'+w.id]?.name||'방어구 #'+w.id;}
-function wishPlan(w){return materialPlan(wishBuild(w),ix,inv,{});}
+function wishPlan(w){return w.shopRecipe?shopMaterialPlan(w,ix,inv):materialPlan(wishBuild(w),ix,inv,{});}
 function isWished(key){return wishes.some(w=>wishKey(w)===key);}
 // Every wish's materials added up: two wishes that each need 5 of an item need 10, whatever each alone says
 function wishTotals(){const t={};for(const w of wishes)for(const m of wishPlan(w).materials){const x=t[m.id]||(t[m.id]={id:m.id,need:0,owned:m.owned,from:[]});x.need+=m.need;x.from.push(wishName(w));}
@@ -186,6 +186,33 @@ function toggleWish(w){const k=wishKey(w);if(isWished(k))wishes=wishes.filter(x=
 // Wishes sent from the port's settings menu (its build simulator): a build, the decorations it needs
 window.addPortWishes=function(list){let n=0;for(const w of list||[]){const k=wishKey(w),at=wishes.findIndex(x=>wishKey(x)===k);if(at>=0){if(w.kind==='deco'){wishes[at]=w;n++;}continue;}wishes.push(w);n++;}
  if(n){storeWishes();message='포트 메뉴 시뮬에서 찜 '+n+'개가 왔어요.';render();}return n;};
+let shopSelection=null;
+window.setShopContext=function(selection){const next=shopWish(selection,ix);if(JSON.stringify(next)===JSON.stringify(shopSelection))return;shopSelection=next;if(next){view='wish';lastRoute='';}render();if(next)window.scrollTo(0,0);};
+function shopWished(){return shopSelection&&wishes.some(w=>wishKey(w)===wishKey(shopSelection)&&w.level===shopSelection.level&&JSON.stringify(w.shopRecipe)===JSON.stringify(shopSelection.shopRecipe));}
+function wishShop(){
+ if(!shopSelection)return;
+ const w=JSON.parse(JSON.stringify(shopSelection)),k=wishKey(w),same=shopWished();
+ wishes=wishes.filter(x=>wishKey(x)!==k);if(!same)wishes.unshift(w);
+ storeWishes();message=same?'찜을 해제했어요.':'찜했어요: '+wishName(w)+' · 이 강화에 필요한 소재를 추적해요.';render();
+}
+function categoryMaterialsHTML(points){let h='';for(const g of points){h+='<p class="gold">추가 선택 소재 '+g.points+'pt 필요</p><div class="row">';for(const [id,value] of (EQUIPMENT.provisions[g.group]||[]).slice(0,8))h+=button(nameOf(id)+' ('+value+'pt)',`sourceItem=${id};view='materials';render()`,'small');h+='</div>';}return h;}
+function shopCraftHTML(c){
+ let h='<div class="card" style="--f:#3a2414"><div class="gold">게임에서 선택 중 · 대장간 생산</div>';
+ for(const w of c.found){const k=wishKey(w),on=isWished(k);
+  h+='<div class="row wishrow"><span style="flex:1"><b>'+esc(wishName(w))+'</b></span>'+button(on?'★ 찜됨':'☆ 찜하기',w.kind==='armor'?`wishArmor(${w.part},${w.id})`:`wishWeapon(${w.cls},${w.id},1)`,'small')+'</div>';}
+ h+='<p class="muted">위 화면에서 커서를 옮기면 함께 바뀌어요.</p>';
+ for(const [id,n] of c.items){const have=inv?.items?.[id]||0;h+='<div class="row"><span style="flex:1">'+esc(nameOf(id))+'</span><b class="'+(have<n?'gold':'good')+'">'+have+' / '+n+'</b></div>';}
+ return h+'</div>';
+}
+function shopHTML(){
+ if(!shopSelection)return '';
+ if(shopSelection.kind==='craft')return shopCraftHTML(shopSelection);
+ const w=shopSelection,p=shopMaterialPlan(w,ix,{...inv,gear:[]}),r=w.shopRecipe;
+ let h='<div class="card" style="--f:#3a2414"><div class="gold">게임에서 선택 중 · 대장간 강화</div><h2>'+esc(wishName(w))+'</h2>'+button(shopWished()?'★ 찜됨 · 해제':'☆ 이 강화 찜하기','wishShop()')+'<p class="muted">위 화면에서 커서를 옮기면 함께 바뀌어요.</p>';
+ for(const m of p.materials)h+='<div class="row"><span style="flex:1">'+esc(nameOf(m.id))+'</span><b class="'+(m.missing?'gold':'good')+'">'+m.owned+' / '+m.need+'</b></div>';
+ h+=categoryMaterialsHTML(p.points);
+ return h+'</div>';
+}
 function wishArmor(p,id){toggleWish({kind:'armor',part:p,id,cls:build.cls});}
 function wishWeapon(cls,id,level){toggleWish({kind:'weapon',cls,id,level});}
 function wishCurrentBuild(){const name=(CLASSES.find(x=>x[0]===build.cls)?.[1]||'')+' 빌드 '+(wishes.filter(w=>w.kind==='build').length+1);  // (no prompt(): a WebView without a chrome client shows none)
@@ -223,15 +250,15 @@ function wishSearchRow(r){if(r.kind==='weapon'){const w=r.w,k='w:'+w.cls+':'+w.i
 function wishSearchRun(){const el=document.getElementById('wishResults');if(!el)return;const r=wishSearchResults();
  el.innerHTML=`<p class="muted">${r.length}개${r.length>60?' · 위에서 60개만 보여요. 더 좁혀 주세요':''}</p>`+r.slice(0,60).map(wishSearchRow).join('');}
 function wishSearchHTML(){const opt=(v,t,cur)=>`<option value="${v}"${String(v)===String(cur)?' selected':''}>${esc(t)}</option>`;
- let h='<div class="card"><h2>장비 찾기</h2><input id="wq" placeholder="장비 이름" value="'+esc(ws.q)+'" oninput="ws.q=this.value;wishSearchRun()" style="width:100%;box-sizing:border-box;font-size:1.1em;padding:10px;border-radius:10px;background:#0e151b;color:inherit;border:1px solid #ffffff33">';
+ let h='<div class="card"><h2>장비 찾기</h2><input id="wq" placeholder="장비 이름" value="'+esc(ws.q)+'" oninput="ws.q=this.value;wishSearchRun()" style="width:100%;box-sizing:border-box;font-size:1.1em;padding:10px;background:#1b120a;color:inherit;border:1px solid #c9a44a">';
  h+='<div class="row" style="margin-top:8px"><select onchange="ws.part=this.value;if(ws.part.startsWith(\'w\'))ws.skill=0;render()">'+opt('all','모든 장비',ws.part)+opt('w','무기 전체',ws.part)+CLASSES.map(([id,n])=>opt('w:'+id,n,ws.part)).join('')+[1,2,3,4,5].map(p=>opt(p,PARTS[p],ws.part)).join('')+'</select>';
  h+='<select onchange="ws.skill=+this.value;if(ws.skill&&ws.part.startsWith(\'w\'))ws.part=\'all\';render()">'+opt(0,'모든 스킬',ws.skill)+wishSkillOptions().map(k=>opt(k.id,k.name,ws.skill)).join('')+'</select></div>';
  h+='<div class="row" style="margin-top:8px"><select onchange="ws.rmin=+this.value;if(ws.rmax<ws.rmin)ws.rmax=ws.rmin;render()">'+[...Array(10)].map((_,i)=>opt(i+1,'R'+(i+1)+'부터',ws.rmin)).join('')+'</select><select onchange="ws.rmax=+this.value;if(ws.rmin>ws.rmax)ws.rmin=ws.rmax;render()">'+[...Array(10)].map((_,i)=>opt(i+1,'R'+(i+1)+'까지',ws.rmax)).join('')+'</select>';
  h+='<select onchange="ws.type=this.value;render()">'+opt('all','검사·거너',ws.type)+opt('blade','검사',ws.type)+opt('gunner','거너',ws.type)+'</select>'+button(ws.mine?'내 성별만':'모든 성별',"ws.mine=!ws.mine;render()",'small')+'</div>';
  return h+'<div id="wishResults"></div></div>';}
-function wishHTML(){let h=presetHTML()+'<div class="card"><h2>찜 목록</h2><p class="muted">세이브의 아이템 상자 기준이에요. 부족한 소재는 자동으로 추적해서 퀘스트 화면 지도와 브리핑에 나와요. 플레이 중 얻은 건 저장 뒤 [보유량 갱신]을 누르면 반영돼요.</p>';
+function wishHTML(){let h='<div class="card"><h2>찜 목록</h2><p class="muted">세이브의 아이템 상자 기준이에요. 부족한 소재는 자동으로 추적해서 퀘스트 화면 지도와 브리핑에 나와요. 플레이 중 얻은 건 저장 뒤 [보유량 갱신]을 누르면 반영돼요.</p>';
  if(!inventoryLoaded)h+='<p class="bad">세이브를 아직 못 읽었어요. 보유량 갱신을 눌러 주세요.</p>';
- if(!wishes.length)h+='<p>아직 찜한 게 없어요. 위 교복 세팅이나 아래 [장비 하나씩 찾아서 찜하기]에서 ☆ 찜을 누르세요.</p>';
+ if(!wishes.length)h+='<p>아직 찜한 게 없어요. 대장간 강화 화면이나 아래 [장비 하나씩 찾아서 찜하기]에서 ☆ 찜을 누르세요.</p>';
  const tot=wishTotals();
  if(wishes.length>1){const all=Object.values(tot).sort((a,b)=>b.missing-a.missing||a.id-b.id),need=all.reduce((n,m)=>n+m.need,0),have=all.reduce((n,m)=>n+Math.min(m.owned,m.need),0),pct=need?Math.round(have*100/need):100;
   h+=`<div class="source"><div class="row" style="justify-content:space-between"><b>합산 소재 · 찜 ${wishes.length}개 전부</b><span class="${all.every(m=>!m.missing)?'good':'gold'}">${have} / ${need} · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>`;
@@ -239,12 +266,14 @@ function wishHTML(){let h=presetHTML()+'<div class="card"><h2>찜 목록</h2><p 
   h+='</div>';}
  wishes.forEach((w,i)=>{const p=wishPlan(w),mats=p.materials.slice().sort((a,b)=>b.missing-a.missing||a.id-b.id);
   const need=mats.reduce((n,m)=>n+m.need,0),have=mats.reduce((n,m)=>n+Math.min(m.owned,m.need),0),pct=need?Math.round(have*100/need):100,ready=mats.every(m=>!m.missing),shared=ready&&mats.some(m=>tot[m.id]?.missing>0);
-  h+=`<div class="source"><div class="row" style="justify-content:space-between"><b>★ ${esc(wishName(w))}</b>${shared?'<span class="gold">이것만 만들면 가능 · 다른 찜과 소재 겹침</span>':ready?'<span class="good">제작 가능!</span>':`<span class="gold">${have} / ${need} · ${pct}%</span>`}</div><div class="bar"><i style="width:${pct}%"></i></div>`;
+  h+=`<div class="source"><div class="row" style="justify-content:space-between"><b>★ ${esc(wishName(w))}</b>${shared?'<span class="gold">이것만 만들면 가능 · 다른 찜과 소재 겹침</span>':ready?(p.points.length?'<span class="gold">고정 소재 준비됨 · 선택 소재 확인</span>':'<span class="good">제작 가능!</span>'):`<span class="gold">${have} / ${need} · ${pct}%</span>`}</div><div class="bar"><i style="width:${pct}%"></i></div>`;
   if(!mats.length)h+='<p class="good">이미 가지고 있어요.</p>';
   for(const m of mats)h+=`<div class="line row" style="justify-content:space-between"><span>${esc(nameOf(m.id))}</span><span class="${m.missing?'bad':'good'}">${m.owned} / ${m.need}</span>${m.missing?button('입수처',`sourceItem=${m.id};view='materials';render()`,'small'):''}</div>`;
+  h+=categoryMaterialsHTML(p.points);
+  if(w.shopRecipe)h+='<p class="muted">대장간에서 찜한 강화 1단계 기준 · 보유량은 최근 저장 기준</p>';
   if(w.charm)h+='<p class="muted">필요 호석: '+esc(w.charm)+' · 포트 메뉴 세이브 도구로 만들 수 있어요</p>';
   h+='<div class="row">'+button('찜 해제',`unwish(${i})`)+'</div></div>';});
- return h+'</div><details class="card"'+(ws.open?' open':'')+' ontoggle="ws.open=this.open"><summary>장비 하나씩 찾아서 찜하기</summary>'+wishSearchHTML()+'</details>';
+ return h+'</div><details class="card"><summary>추천 교복 세팅</summary>'+presetHTML()+'</details><details class="card"'+(ws.open?' open':'')+' ontoggle="ws.open=this.open"><summary>장비 하나씩 찾아서 찜하기</summary>'+wishSearchHTML()+'</details>';
 }
 function toggleFarmGoal(id){if(farmGoals.includes(id))farmGoals=farmGoals.filter(x=>x!==id);else farmGoals.push(id);storeFarmGoals();render();}
 function trackMissing(){farmGoals=materialPlan(build,ix,inv,choices).materials.filter(x=>x.missing>0).map(x=>x.id);storeFarmGoals();message='부족 소재를 사냥 목표로 추적해요. 퀘스트의 몬스터와 연결된 획득 조건을 표시해요.';render();}
@@ -289,6 +318,6 @@ function replaceSelects(){if(typeof document.createElement!=='function')return;f
 function openSelect(sel){closeSelect();const o=document.createElement('div');o.id='selOverlay';o.className='overlay';let h='<div class="sheet"><div class="row"><b>선택</b><button type="button" onclick="closeSelect()">닫기</button></div>';[...sel.options].forEach((opt,i)=>{h+=`<button type="button" class="opt${i===sel.selectedIndex?' on':''}" data-i="${i}">${esc(opt.text)}</button>`;});o.innerHTML=h+'</div>';
  o.onclick=e=>{const t=e.target.closest('[data-i]');if(t){sel.selectedIndex=+t.dataset.i;closeSelect();sel.dispatchEvent(new Event('change',{bubbles:true}));}else if(e.target===o)closeSelect();};document.body.appendChild(o);o.querySelector('.on')?.scrollIntoView({block:'center'});o.querySelector('.on,.opt')?.focus();}
 function closeSelect(){document.getElementById('selOverlay')?.remove();}
-function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=message?'<div class="card gold">'+esc(message)+'</div>':'';h+=view==='wish'?wishHTML():view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();if(view==='wish')wishSearchRun();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
+function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=shopHTML()+(message?'<div class="card gold">'+esc(message)+'</div>':'');h+=view==='wish'?wishHTML():view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();if(view==='wish')wishSearchRun();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
 render();
 </script></body></html>

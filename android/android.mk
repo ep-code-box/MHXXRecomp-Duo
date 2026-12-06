@@ -95,7 +95,7 @@ $(OPUS_LIBS): $(OPUS_DIR)/.built ;
 ifeq ($(ABI),arm64-v8a)
 LDFLAGS := $(filter-out -lvulkan,$(LDFLAGS))
 ADRENO_BUILD := $(O)/adrenotools
-DRIVER_LIBS := $(B)/lib/$(ABI)/libmhxxvulkan.so $(B)/lib/$(ABI)/libturnip_v32.so
+DRIVER_LIBS := $(B)/lib/$(ABI)/libmhxxvulkan.so $(B)/lib/$(ABI)/libturnip_v32.so $(B)/lib/$(ABI)/libturnip_duo51.so
 LIB_STAMPS += $(ADRENO_BUILD)/.built
 $(ADRENO_BUILD)/.built: third_party/adrenotools/CMakeLists.txt
 	@mkdir -p $(ADRENO_BUILD)
@@ -104,6 +104,9 @@ $(ADRENO_BUILD)/.built: third_party/adrenotools/CMakeLists.txt
 	@mkdir -p $(B)/lib/$(ABI)
 	cp $(ADRENO_BUILD)/src/hook/*.so $(B)/lib/$(ABI)/
 	touch $@
+$(B)/lib/$(ABI)/libturnip_duo51.so: third_party/turnip-duo51/libvulkan_freedreno.so
+	@mkdir -p $(dir $@)
+	cp $< $@
 $(B)/lib/$(ABI)/libturnip_v32.so: third_party/turnip-v32/libvulkan_freedreno.so
 	@mkdir -p $(dir $@)
 	cp $< $@

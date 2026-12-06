@@ -23,10 +23,16 @@
 #include <immintrin.h>
 #endif
 
+#include "index_max.h"
 #include "../../kernel.h"
 #include "fsr.h"
 #include "shaders.h"
 #include "vk.h"
+#include "bottom_hud.h"
+#ifdef MHGU_DUAL_SCREEN
+static int ui_bottom = -1;
+static float ui_bottom_m[16];
+#endif
 
 static uint64_t stat_draws, stat_skipped, stat_passes, stat_dispatches, stat_snapshots;
 // (MHGU_VK_STATS) time spent: translating command lists, waiting for the GPU, guest memory copied per submission
@@ -749,12 +755,15 @@ void vk_exec_init(void) { st_defaults(); }
 // ================================================================== render passes and framebuffers
 static pthread_mutex_t rp_lock = PTHREAD_MUTEX_INITIALIZER;  // (pipeline workers ask for render passes too)
 
-VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples) {
-    static struct { VkFormat c[8], d; uint32_t n, s; VkRenderPass rp; } tab[256];
+// clears: attachments cleared as the pass begins instead of loaded (bit i: colour i, bit 8: depth and stencil). Load
+// operations don't matter for compatibility: pipelines and framebuffers made for clears = 0 fit.
+static VkRenderPass render_pass_ops(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples, uint32_t clears) {
+    static struct { VkFormat c[8], d; uint32_t n, s, clears; VkRenderPass rp; } tab[256];
     static int ntab;
     pthread_mutex_lock(&rp_lock);
     for (int i = 0; i < ntab; i++)
-        if (tab[i].n == ncolor && tab[i].d == depth && tab[i].s == samples && !memcmp(tab[i].c, color, ncolor * sizeof *color)) {
+        if (tab[i].n == ncolor && tab[i].d == depth && tab[i].s == samples && tab[i].clears == clears &&
+            !memcmp(tab[i].c, color, ncolor * sizeof *color)) {
             VkRenderPass rp = tab[i].rp;
             pthread_mutex_unlock(&rp_lock);
             return rp;
@@ -768,15 +777,17 @@ VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat dep
     for (uint32_t i = 0; i < ncolor; i++) {
         if (color[i] == VK_FORMAT_UNDEFINED) { cref[i] = (VkAttachmentReference){VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_GENERAL}; continue; }
         a[na] = (VkAttachmentDescription){.format = color[i], .samples = (VkSampleCountFlagBits)samples,
-                                          .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                          .loadOp = clears >> i & 1 ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD,
+                                          .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
                                           .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
                                           .initialLayout = cl, .finalLayout = cl};
         cref[i] = (VkAttachmentReference){na++, cl};
     }
     if (depth != VK_FORMAT_UNDEFINED) {
+        VkAttachmentLoadOp load = clears >> 8 & 1 ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         a[na] = (VkAttachmentDescription){.format = depth, .samples = (VkSampleCountFlagBits)samples,
-                                          .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-                                          .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                          .loadOp = load, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                          .stencilLoadOp = load, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE,
                                           .initialLayout = dl, .finalLayout = dl};
         dref = (VkAttachmentReference){na++, dl};
     }
@@ -794,11 +805,14 @@ VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat dep
     VK_CHECK(vkCreateRenderPass(g_vk.dev, &ci, NULL, &rp));
     if (ntab < 256) {
         memcpy(tab[ntab].c, color, ncolor * sizeof *color);
-        tab[ntab].n = ncolor; tab[ntab].d = depth; tab[ntab].s = samples; tab[ntab].rp = rp;
+        tab[ntab].n = ncolor; tab[ntab].d = depth; tab[ntab].s = samples; tab[ntab].clears = clears; tab[ntab].rp = rp;
         ntab++;
     }
     pthread_mutex_unlock(&rp_lock);
     return rp;
+}
+VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples) {
+    return render_pass_ops(color, ncolor, depth, samples, 0);
 }
 
 #define FB_TAB 1024
@@ -1262,12 +1276,21 @@ static void models_run_track(bool depth) {
 }
 static bool models_2d_in_samples(void) { return mr_frame == g_present_count && mr_runs && mr_runs_last > 1; }
 
+static uint32_t pass_cleared;       // targets this pass began by clearing, whose clear command hasn't come yet
+static VkClearValue pass_clear[9];  // (bit i of pass_cleared: colour i, bit 8: depth / stencil)
+extern volatile int g_clear_draw;
+
 void vk_end_pass(void) {
     if (!in_pass) return;
     ui_group_end();
     if (ui_nrecent) ui_results_last = ui_results_pass;
     vkCmdEndRenderPass(vk_cmd());
     in_pass = false;
+#ifdef MHGU_DUAL_SCREEN
+    if (!g_bottom_hud_on) bottom_hud_discard();
+    else if (bottom_hud_flush(vk_cmd(), pass_rp, pass_color, pass_ncolor, pass_depth, pass_samples, submit_seq + 1))
+        ss_forget();
+#endif
     if (gp_active) {
         char l[64];
         snprintf(l, sizeof l, "pass %d %ux%u%s, %llu draws%s", gp_pass++, pass_w, pass_h, pass_msaa ? " MSAA" : "",
@@ -1294,7 +1317,8 @@ static int rt_kind(uint32_t f);
 
 // Attachments of the pass about to begin that the commands from cur_rec on clear whole before anything else (bit i:
 // colour target i, bit 8: depth, and stencil too where there is stencil).
-static uint32_t leading_clears(uint32_t w, uint32_t h, bool stencil) {
+// vals (or NULL): each one's first clear value, at the same bit.
+static uint32_t leading_clears(uint32_t w, uint32_t h, bool stencil, VkClearValue vals[9]) {
     if (!cur_rec) return 0;
     int32_t sc[4];
     memcpy(sc, st.scissor[0], sizeof sc);
@@ -1306,8 +1330,18 @@ static uint32_t leading_clears(uint32_t w, uint32_t h, bool stencil) {
         switch (r->op) {
         case CMD_JUMP: p = r->x[0]; continue;
         case CMD_SET_SCISSORS: if (r->x[0] == 0 && r->x[1]) memcpy(sc, r->extra, sizeof sc); break;
-        case CMD_CLEAR_COLOR: if (full && (r->x[2] & 0xF) == 0xF && r->x[0] < 8) got |= 1u << r->x[0]; break;
-        case CMD_CLEAR_DEPTH_STENCIL: if (full && r->x[0] && (!stencil || (r->x[2] & 0xFF) == 0xFF)) got |= 1u << 8; break;
+        case CMD_CLEAR_COLOR:
+            if (full && (r->x[2] & 0xF) == 0xF && r->x[0] < 8) {
+                if (vals && !(got >> r->x[0] & 1)) memcpy(&vals[r->x[0]].color, r->extra, 16);
+                got |= 1u << r->x[0];
+            }
+            break;
+        case CMD_CLEAR_DEPTH_STENCIL:
+            if (full && r->x[0] && (!stencil || (r->x[2] & 0xFF) == 0xFF)) {
+                if (vals && !(got >> 8)) vals[8].depthStencil = (VkClearDepthStencilValue){r->f[0], (uint32_t)r->x[1]};
+                got |= 1u << 8;
+            }
+            break;
         case CMD_UPDATE_UNIFORM_BUFFER: case CMD_REPORT_COUNTER: break;
         default:
             if (r->op >= CMD_BIND_PROGRAM && r->op <= CMD_SET_DEPTH_CLAMP && r->op != CMD_SET_RENDER_TARGETS) break;
@@ -1728,7 +1762,7 @@ static void begin_pass(void) {
     if (ms_ok && pass_depth != VK_FORMAT_UNDEFINED && minw == g_render_size[0] && minh == g_render_size[1] &&
         !(pass_models && !pass_want_depth && !models_2d_in_samples())) {  // (2D: not even with samples still valid)
         bool stencil = pass_depth == VK_FORMAT_D24_UNORM_S8_UINT || pass_depth == VK_FORMAT_D32_SFLOAT_S8_UINT;
-        uint32_t cleared = leading_clears(minw, minh, stencil);
+        uint32_t cleared = leading_clears(minw, minh, stencil, NULL);
         bool ok = true, expand[9] = {false};
         for (uint32_t k = 0; k < nviews && ok; k++) {
             TexBackend *b = att[k];
@@ -1775,6 +1809,28 @@ static void begin_pass(void) {
     gp_pass_note = gp_next_note, gp_next_note = "";
     VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass_rp, .framebuffer = fb,
                                 .renderArea = {{0, 0}, {minw, minh}}};
+    // Targets the pass clears whole before anything else: cleared as it begins, not loaded first. A tile-based GPU
+    // (phones) otherwise reads the old picture from memory for nothing, and a depth cleared inside the pass costs it the
+    // rejection of hidden pixels. clear() then skips those clears. MHGU_FASTCLEAR=0: as before.
+    static int fast = -1;
+    if (fast < 0) { const char *e = getenv("MHGU_FASTCLEAR"); fast = !e || atoi(e); LOG("[vk] clears as a pass begins: %s\n", fast ? "on" : "off"); }
+    VkClearValue cv[9];
+    pass_cleared = 0;
+    if (fast && !pass_msaa && pass_sx == 1.0f && pass_sy == 1.0f && g_clear_draw <= 0) {
+        bool sten = pass_depth == VK_FORMAT_D24_UNORM_S8_UINT || pass_depth == VK_FORMAT_D32_SFLOAT_S8_UINT;
+        uint32_t lead = leading_clears(minw, minh, sten, pass_clear), have = 0;
+        for (uint32_t k = 0; k < nviews; k++) {
+            uint32_t bit = att_index[k] < 0 ? 8 : (uint32_t)att_index[k];
+            have |= 1u << bit;
+            cv[k] = pass_clear[bit];
+        }
+        pass_cleared = lead & have;
+        if (pass_cleared) {
+            bi.renderPass = render_pass_ops(pass_color, pass_ncolor, pass_depth, pass_samples, pass_cleared);
+            bi.clearValueCount = nviews;
+            bi.pClearValues = cv;
+        }
+    }
     vkCmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
     ss_forget();
     in_pass = true;
@@ -2167,6 +2223,14 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     if (index < 0 && !depth && !stencil) return;
     if (g_clear_draw < 0) { const char *e = getenv("MHGU_CLEAR_DRAW"); g_clear_draw = e && atoi(e); }
     bool simple = (index < 0 || ((mask & 0xF) == 0xF && !g_clear_draw)) && (!stencil || (smask & 0xFF) == 0xFF);
+    uint32_t bit = index >= 0 ? 1u << index : 1u << 8;
+    if (pass_cleared & bit) {  // (the pass began with this clear, begin_pass; anything else than that very clear is done)
+        pass_cleared &= ~bit;
+        bool whole = rect.offset.x <= 0 && rect.offset.y <= 0 && rect.extent.width >= pass_w && rect.extent.height >= pass_h;
+        bool same = index >= 0 ? !memcmp(color, &pass_clear[index].color, 16)
+                               : depth && dval == pass_clear[8].depthStencil.depth && (!has_stencil || (stencil && sval == pass_clear[8].depthStencil.stencil));
+        if (simple && whole && same && stat_draws == pass_draws_at) return;
+    }
     if (simple) {
         VkClearAttachment a[2];
         uint32_t n = 0;
@@ -2241,7 +2305,8 @@ static void save_glsl(const char *src, uint64_t addr, const char *suffix) {
     if (f) { fputs(src, f); fclose(f); }
 }
 
-#define FXAA_FS_HASH 0x8530ded68f4407dfull  // the game's FXAA fragment shader
+#define FXAA_FS_HASH 0x8530ded68f4407dfull  // GU 1.4.0: also has a hand-written replacement below
+#define MHXX_FXAA_FS_HASH 0xb9ed01c5da55e64eull  // XX 1.5.1: verified single-input adaptive edge filter
 static uint64_t prog_fs_hash(Prog *p);
 
 static void compile_program(void *arg) {
@@ -2731,6 +2796,31 @@ typedef struct {
     uint8_t sten_ops[2][4];  // per face: fail, pass, depth fail, compare
     uint8_t sample_shading;  // (MSAA) every sample shaded (exec.c pass_models)
 } PipeKey;
+
+#ifdef MHGU_DUAL_SCREEN
+// A bottom piece's outline on the 1280x720 canvas: its vertices (attribute 0, the position: 2 or more 32-bit floats)
+// through its model matrix, the first 64 at most. All zero when the position isn't a float pair or more.
+static void bottom_piece_outline(const PipeKey *k, uint32_t from, uint32_t to, float out[4]) {
+    out[0] = out[1] = out[2] = out[3] = 0;
+    uint32_t f = k->attr_fmt[0];
+    if (!(k->attr_mask & 1) || (f != VK_FORMAT_R32G32_SFLOAT && f != VK_FORMAT_R32G32B32_SFLOAT && f != VK_FORMAT_R32G32B32A32_SFLOAT))
+        return;
+    uint32_t b = k->attr_bind[0];
+    Range v = b < 16 ? st.vbuf[b] : (Range){0, 0};
+    uint64_t stride = k->stride[b];
+    if (!v.addr || !stride || to <= from) return;
+    if (to - from > 64) to = from + 64;
+    if (!guest_range_ok(v.addr + k->attr_off[0] + (uint64_t)from * stride, (uint64_t)(to - from) * stride)) return;
+    const float *m = ui_bottom_m;
+    float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (uint32_t i = from; i < to; i++) {
+        const float *p = (const float *)G2H((uint32_t)(v.addr + k->attr_off[0] + (uint64_t)i * stride));
+        float x = m[0] * p[0] + m[4] * p[1] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[13];
+        x0 = fminf(x0, x), x1 = fmaxf(x1, x), y0 = fminf(y0, y), y1 = fmaxf(y1, y);
+    }
+    out[0] = x0, out[1] = y0, out[2] = x1, out[3] = y1;
+}
+#endif
 
 typedef struct Pipe {
     PipeKey k;
@@ -3251,6 +3341,9 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
         if (!guest_range_ok(ss->code_addr + ss->const_offset, size)) return zero_buffer(size);
         return ubo_span(guest_copy(ss->code_addr + ss->const_offset, size), size);
     }
+#ifdef MHGU_DUAL_SCREEN
+    if (stage == 0 && k == 3) ui_bottom = -1;
+#endif
     int idx = k - 3;  // cbuf_base
     Range r = (idx >= 0 && idx < 18) ? st.ubuf[stage][idx] : (Range){0, 0};
     uint64_t size = si->cbuf_size[k] ? si->cbuf_size[k] : 256;
@@ -3259,6 +3352,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     if (size > r.size && r.size) size = r.size;
     if (size < 16) size = 16;
     if (!guest_range_ok(r.addr, size)) return zero_buffer(size);
+#ifdef MHGU_DUAL_SCREEN
+    if (g_bottom_hud_on && stage == 0 && k == 3 && !st.ds[0] && size >= 64 &&
+        (pass_h == g_render_size[1] || pass_sy != 1.0f)) {
+        memcpy(ui_bottom_m, G2H((uint32_t)r.addr), 64);
+        ui_bottom = bottom_hud_group(ui_bottom_m[14], ui_bottom_m[12], ui_bottom_m[13]);
+    }
+#endif
     if (stage == 0 && k == 3) ui_relax_scissor = false, ui_scissor_v = -1;
     if (stage == 0 && k == 3 && !st.ds[0] && (pass_h == g_render_size[1] || pass_sy != 1.0f) &&  // (FSR: stand-ins)
         fabsf(g_render_aspect - 16.0f / 9.0f) > 0.01f) {
@@ -3774,12 +3874,14 @@ static bool fxaa_311(NvnTexture *src) {
 // FXAA 3.11 there (fxaa_311).
 static void copy_texture(const TexRef *src, const TexRef *dst, uint64_t flags);
 static bool fxaa_skipped(Prog *pr) {
-    if (prog_fs_hash(pr) == FXAA_FS_HASH) {
+    uint64_t hash = prog_fs_hash(pr);
+    bool is_fxaa = hash == FXAA_FS_HASH || hash == MHXX_FXAA_FS_HASH;
+    if (is_fxaa) {
         aa_pass_frame = g_present_count;  // (menus: full_picture)
         gp_next_note = " (FXAA)";
     }
     bool fxaa_311_on = config_live_fxaa() && config_live_fxaa_mode() == FXAA_311;
-    if ((config_live_fxaa() && !fxaa_311_on) || prog_fs_hash(pr) != FXAA_FS_HASH || pr->fi->ntex != 1 || !st.rt.ncolor ||
+    if ((config_live_fxaa() && !fxaa_311_on) || !is_fxaa || pr->fi->ntex != 1 || !st.rt.ncolor ||
         !st.rt.color[0])
         return false;
     NvnTexture *src = shader_texture_object(1, &pr->fi->tex[0]);
@@ -3860,7 +3962,11 @@ static uint32_t max_index16(const uint16_t *s, uint32_t n, uint16_t skip) {
     if (avx2 < 0) { __builtin_cpu_init(); avx2 = __builtin_cpu_supports("avx2") != 0; }
     if (avx2) return max_index16_avx2(s, n, skip);
 #endif
+#if defined(__aarch64__)
+    return max_index16_neon(s, n, skip);
+#else
     return max_index16_plain(s, n, skip);
+#endif
 }
 
 static void draw(CmdRec *r, bool indexed) {
@@ -4213,6 +4319,26 @@ static void draw(CmdRec *r, bool indexed) {
         }
     }
     if (mf_tex) models_fxaa_note();
+#ifdef MHGU_DUAL_SCREEN
+    if (ui_bottom >= 0 && !k.stencil_test) {
+        BottomDraw bd = {.group = ui_bottom, .pipe = pp->pipe, .layout = pr->layout, .sets = {sets[0], sets[1]},
+                         .indexed = use_index, .ib = ib.buf, .io = ib.off, .it = itype_vk, .count = use_index ? icount : count,
+                         .inst = inst, .first = first, .base_inst = base_inst, .base_vertex = base_vertex};
+        for (int s = 0; s < 17; s++)
+            if (k.used_streams & (1u << s)) bd.vb_mask |= 1u << s, bd.vb[s] = ss.vb[s], bd.vo[s] = ss.vo[s];
+        memcpy(bd.blend, st.blend_color, sizeof bd.blend);
+        float pw, ph;
+        pass_guest_size(&pw, &ph);
+        bd.clip[0] = (float)st.scissor[0][0] * 1280.0f / pw, bd.clip[1] = (float)st.scissor[0][1] * 720.0f / ph;
+        bd.clip[2] = (float)(st.scissor[0][0] + st.scissor[0][2]) * 1280.0f / pw;
+        bd.clip[3] = (float)(st.scissor[0][1] + st.scissor[0][3]) * 720.0f / ph;
+        bottom_piece_outline(&k, first, use_index ? max_index : first + count, bd.outline);
+        bottom_hud_record(&bd);
+        ui_bottom = -1;
+        // Keep the upper HUD until MHXX JP group matching is verified on device.
+    }
+    ui_bottom = -1;
+#endif
     if (!use_index) vkCmdDraw(cb, count, inst, first, base_inst);
     else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
     stat_draws++;

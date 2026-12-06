@@ -14,7 +14,9 @@ static void *loader;
 static void init_loader(void) {
     if (get_proc) return;
     const char *choice = getenv("MHXX_TURNIP");
-    if (choice && !strcmp(choice, "1")) {
+    if (choice && (!strcmp(choice, "1") || !strcmp(choice, "2"))) {
+        const int duo = !strcmp(choice, "2");
+        const char *library = duo ? "libturnip_duo51.so" : "libturnip_v32.so";
         char libdir[1024] = "";
         JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
         jobject activity = (jobject)SDL_GetAndroidActivity();
@@ -33,10 +35,10 @@ static void init_loader(void) {
             (*env)->DeleteLocalRef(env, activity);
         }
         // A722 currently requires sysmem. Do not alter global/system drivers.
-        setenv("TU_DEBUG", "sysmem", 1);
+        if (!duo) setenv("TU_DEBUG", "sysmem", 1); // Duo release carries its own device tuning.
         if (libdir[0]) loader = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL,
-            ADRENOTOOLS_DRIVER_CUSTOM, NULL, libdir, libdir, "libturnip_v32.so", NULL, NULL);
-        __android_log_print(ANDROID_LOG_INFO, "MHXXDriver", "Turnip loader %s", loader ? "opened" : "failed; using system");
+            ADRENOTOOLS_DRIVER_CUSTOM, NULL, libdir, libdir, library, NULL, NULL);
+        __android_log_print(ANDROID_LOG_INFO, "MHXXDriver", "%s loader %s", library, loader ? "opened" : "failed; using system");
     }
     if (!loader) loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (loader) get_proc = (PFN_vkGetInstanceProcAddr)dlsym(loader, "vkGetInstanceProcAddr");

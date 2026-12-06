@@ -197,7 +197,7 @@ bool android_import(int what, bool running) {
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         else while ((result = (*env)->CallStaticIntMethod(env, c, state)) == 0) SDL_Delay(100);
         (*env)->DeleteLocalRef(env, dir);
-        if ((what == 4 || what == 7) && result == 1) {
+        if ((what == 4 || what == 7 || what == 8) && result == 1) {
             jstring str = (jstring)(*env)->CallStaticObjectMethod(env, c, pickedm);
             const char *chars = str ? (*env)->GetStringUTFChars(env, str, NULL) : NULL;
             if (chars && *chars) {
@@ -222,6 +222,22 @@ bool android_import(int what, bool running) {
 // At the start, the game files missing or not right in data (msg): offers to import them or to use them where they are,
 // and data then says where they are. true: done, check again.
 bool android_offer_import(const char *msg, char *data, size_t size) {
+    // a fresh install with the MHXXRecomp folder on the device (the game files in data/, the Korean patch in mods/): used
+    // where it is, asked once (ImportActivity PORTABLE: "All files access", MHGU_MODS_DIR into env.txt)
+    static bool portable_tried;
+    struct stat st;
+    if (!portable_tried && !strcmp(data, "data") && !stat("/storage/emulated/0/MHXXRecomp", &st) && S_ISDIR(st.st_mode)) {
+        portable_tried = true;
+        if (android_import(8, false)) {
+            char folder[sizeof pending_folder];
+            if (android_take_picked(folder, sizeof folder)) {
+                android_load_env();  // (MHGU_MODS_DIR, just written)
+                snprintf(data, size, "%s", folder);
+                set_game_folder(folder);
+                return true;
+            }
+        }
+    }
     char text[2600], where[1300] = "";
     if (strcmp(data, "data")) snprintf(where, sizeof where, "\n\nThe app looked in %s. If it's on a drive, is the drive connected?", data);
     snprintf(text, sizeof text, "%s%s\n\nPick the folder that holds the exefs and romfs folders. The app can copy them into its own "
