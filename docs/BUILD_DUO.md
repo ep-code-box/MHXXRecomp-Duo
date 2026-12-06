@@ -3,7 +3,7 @@
 이 포크는 **완성된 앱(APK)을 나눠 주지 않습니다.** 게임 코드가 들어가기 때문에 각자 자기 게임 파일로 직접 만들어야 해요.
 어렵게 들릴 수 있지만, 아래를 **위에서부터 순서대로** 따라 하면 됩니다. 명령은 복사해서 붙여 넣기만 하면 돼요.
 
-> 이 안내서는 **macOS(애플 실리콘 맥)**에서 실제로 끝까지 해 본 순서입니다. 윈도우는 맨 아래 [윈도우에서](#윈도우에서)를 보세요.
+> 이 안내서는 **macOS(애플 실리콘 맥)**에서 실제로 끝까지 해 본 순서입니다. **윈도우와 리눅스**는 맨 아래 [윈도우·리눅스에서](#윈도우리눅스에서)에 다른 부분만 따로 적었어요.
 
 ---
 
@@ -214,8 +214,34 @@ D=/sdcard/Android/data/io.github.mhxxrecomp.app/files
 
 ---
 
-## 윈도우에서
+## 윈도우·리눅스에서
 
-원작의 [BUILD.md](BUILD.md)대로 **MSYS2 UCRT64**를 준비하고, Android Studio의 SDK를 `C:\Android\Sdk`에, JDK를 `C:\Android\jdk-21`에 두면
-([안드로이드 빌드 메모](research/android.md)) 위 2~5단계를 MSYS2 창에서 같은 순서로 할 수 있습니다.
-다만 이 포크의 윈도우 빌드는 **직접 시험해 보지 않았어요.** 막히면 이슈로 알려 주세요.
+위 안내서는 맥 기준이에요. **빌드 명령(`make ...`)과 설치 명령은 운영체제와 상관없이 같고**, 도구를 설치하는 1단계와 경로만 달라요.
+이 두 환경은 이 포크의 도감 자료 만들기까지 처음부터 끝까지는 **시험해 보지 못했어요.** 원작의 안드로이드 빌드는 윈도우에서 만들어 왔고
+`make`가 두 환경의 SDK 폴더를 알아서 찾지만, 막히면 [Issues](https://github.com/ep-code-box/MHXXRecomp-Duo/issues)로 알려 주세요.
+
+| 단계 | 맥 (위 안내서) | 윈도우 | 리눅스 |
+|---|---|---|---|
+| 1-1, 1-2 터미널·개발 도구 | `xcode-select --install` | [MSYS2](https://www.msys2.org/) 설치 후 **MSYS2 UCRT64** 창을 터미널로 씀 | 배포판의 터미널 |
+| 1-2 필요한 프로그램 | 위 단계에 포함 | 아래 ①의 `pacman` 한 줄 | 아래 ②의 `apt` 한 줄 (다른 배포판은 같은 이름의 패키지) |
+| 1-3 Android SDK | Android Studio의 SDK Manager | 같음. SDK를 `C:\Android\Sdk`에 두면 따로 알려 줄 필요가 없음 | 같음 (`~/Android/Sdk`) |
+| JDK 21 | Android Studio에 들어 있음 | `C:\Android\jdk-21`에 두면 자동. 다른 곳이면 `JAVA_HOME` | Android Studio의 `jbr` 폴더 또는 `openjdk-21-jdk`. `JAVA_HOME` 지정 |
+| 1-5 파이썬 | `tools/venv/bin/pip` | `py -3 -m venv tools\venv` 후 `tools\venv\Scripts\python.exe -m pip install -r tools\requirements.txt pillow` | 맥과 같음 |
+| 4-1 경로 | `ANDROID_HOME`, `JAVA_HOME` | MSYS2 창에서 `export ANDROID_HOME=/c/Android/Sdk` 등 | `export ANDROID_HOME=$HOME/Android/Sdk` 등 |
+| 4-2 `make gen`의 `PY=` | `tools/venv/bin/python` | 생략(`make`가 `tools/venv/Scripts/python.exe`를 찾음) | `tools/venv/bin/python` |
+| 5 `adb` | `$ANDROID_HOME/platform-tools/adb` | 같은 폴더의 `adb.exe`. `adb push` 앞에 `MSYS_NO_PATHCONV=1`을 붙이고 PC 쪽 경로는 `C:/...`로 씀 | `$ANDROID_HOME/platform-tools/adb`. USB 접근은 배포판의 udev 설정이 필요할 수 있음 |
+
+① 윈도우 (MSYS2 UCRT64 창):
+```bash
+pacman -S --needed make git diffutils curl unzip \
+  mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-python
+```
+② 리눅스 (Debian·Ubuntu 계열):
+```bash
+sudo apt install git make clang lld zlib1g-dev python3 python3-venv curl unzip
+```
+
+게임 파일은 `game/`에 두고(2단계), 한글패치는 그 안에 풉니다. 이후 4-2, 4-3, 5단계의 `make`와 `adb` 명령을 같은 순서로 하면 됩니다.
+윈도우의 PC판 빌드는 원작의 [BUILD.md](BUILD.md)를, 안드로이드 빌드의 내부는 [안드로이드 빌드 메모](research/android.md)를 보세요.
+
+> 두 화면이 아닌 기기용 빌드는 `make PLATFORM=android ABI=arm64-v8a SINGLE_SCREEN=1`입니다. 자세한 것은 [사용 설명서](DUO_GUIDE.md#한-화면-기기용-빌드).
