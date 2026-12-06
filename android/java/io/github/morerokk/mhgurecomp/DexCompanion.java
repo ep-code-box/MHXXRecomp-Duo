@@ -268,6 +268,33 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             block("키퀘 해금에 필요한 선행 의뢰", "미완료 "+rows.size()+"개 · 위에서부터 진행하세요.\n촌장 의뢰는 마을 ★5 키퀘를 열기 위해 미리 진행하는 항목이에요.");
             for(JSONObject q:rows){keyRow(q);JSONObject r=rule(q);if(r!=null)content.addView(text(r.optString("note"),12,Color.LTGRAY));}
         }
+        // a quest page's own prerequisites: those still needed shown in the order to do them, the done ones folded
+        private void questPrerequisites(final JSONObject q){
+            JSONObject unlock=rule(q);JSONArray needs=unlock==null?null:unlock.optJSONArray("needs");
+            String note=unlock==null?"":unlock.optString("note");
+            if(needs==null||needs.length()==0)return;
+            java.util.LinkedHashMap<Integer,JSONObject> needed=new java.util.LinkedHashMap<>();
+            if(!checked(q))prerequisites(q,needed,new java.util.HashSet<Integer>());
+            ArrayList<String> finished=new ArrayList<>();
+            for(int i=0;i<needs.length();i++){
+                JSONArray options=needs.optJSONArray(i);if(options==null)continue;
+                for(int j=0;j<options.length();j++){JSONObject other=index.get(options.optInt(j));if(other!=null&&checked(other)){finished.add(other.optString("title"));break;}}
+            }
+            section("선행 퀘스트",gold);
+            for(final JSONObject p:needed.values()){
+                Button b=button("○  필요: "+rank(p)+"  "+p.optString("title"),new Runnable(){public void run(){open(p.optInt("id"));}});
+                b.setTextColor(questColor(p));b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);b.setMaxLines(2);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(2),0,dp(2));content.addView(b,lp);
+            }
+            if(!finished.isEmpty()){
+                final int key=-q.optInt("id");final boolean open=openDone.contains(key);
+                TextView t=text((open?"▾ ":"▸ ")+"선행 완료 "+finished.size()+"개",13,Color.LTGRAY);
+                t.setOnClickListener(new android.view.View.OnClickListener(){public void onClick(android.view.View v){if(!openDone.remove(key))openDone.add(key);final int y=scroll.getScrollY(),ry=rightScroll.getScrollY();render();scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,y);rightScroll.scrollTo(0,ry);}});}});
+                content.addView(t);
+                if(open)for(String title:finished)content.addView(text("   ✓ "+title,12,Color.LTGRAY));
+            }
+            if(!note.isEmpty())content.addView(text(note,12,Color.LTGRAY));
+        }
         private void dashboard(){
             if(saveSnapshot!=null)progressGroup=DexProgressStage.group(town,saveSnapshot.optInt("villageStars",1),saveSnapshot.optInt("hubStars",1));
             else progressGroup=DexProgressStage.hub(town)?11:1;
@@ -424,6 +451,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             right();
             block("메인 목표",q.optString("goal"));
             String sub=q.optString("sub");if(!sub.equals("없음")&&!sub.equals("-"))block("서브 목표",sub);
+            questPrerequisites(q);
             block("지도 요약",summary!=null?summary:fieldGuide==null?null:"이 퀘스트는 구역 자료가 없어 지도만 보여요.");block("추적 소재 채집 구역",extraSummary);
             block("실패 조건",q.optString("failure"));block("의뢰인 · "+q.optString("client"),q.optString("description"));
             if(q.optInt("saveIndex",-1)>0&&saveSnapshot!=null)block("세이브 완료 기록",checked(q)?"완료한 퀘스트":"최근 저장에서는 미완료 · 실제 출현 여부와는 별개예요.");
