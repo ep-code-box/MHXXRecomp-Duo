@@ -39,10 +39,14 @@ final class DexMapView extends View {
  }
  // the lower screen is wide and short: the square map takes at most half of its height, with the text beside it
  @Override protected void onMeasure(int w,int h){int width=MeasureSpec.getSize(w),screen=getResources().getDisplayMetrics().heightPixels;
+  if(MeasureSpec.getMode(w)==MeasureSpec.EXACTLY&&MeasureSpec.getMode(h)==MeasureSpec.EXACTLY){setMeasuredDimension(width,MeasureSpec.getSize(h));return;}  // (a box given: drawn fitted in it)
   int side=Math.min(width,(int)(screen*0.5f));setMeasuredDimension(side,side*map.getHeight()/map.getWidth());}
  @Override protected void onDraw(Canvas c){
-  float s=getWidth()/(float)map.getWidth();
-  c.drawBitmap(map,null,new RectF(0,0,getWidth(),getHeight()),pixels);c.drawRect(0,0,getWidth(),getHeight(),dim);
+  // (fitted, centred: the battle panel gives it a box of its own shape)
+  float s=Math.min(getWidth()/(float)map.getWidth(),getHeight()/(float)map.getHeight());
+  float ox=(getWidth()-map.getWidth()*s)/2,oy=(getHeight()-map.getHeight()*s)/2;c.save();c.translate(ox,oy);
+  float W=map.getWidth()*s,H=map.getHeight()*s;
+  c.drawBitmap(map,null,new RectF(0,0,W,H),pixels);c.drawRect(0,0,W,H,dim);
   for(Mark k:marks){
    JSONArray box=areas==null?null:areas.optJSONArray(k.area);if(box==null)continue;
    float x=(float)box.optDouble(0),y=(float)box.optDouble(1),w=(float)box.optDouble(2),h=(float)box.optDouble(3);
@@ -51,11 +55,12 @@ final class DexMapView extends View {
    number.setTextSize(r*1.1f);c.drawText(k.area,cx,cy-(number.descent()+number.ascent())/2,number);
    if(k.tag!=null&&!k.tag.isEmpty()){
     tagText.setTextSize(Math.max(r*0.55f,22));float tw=tagText.measureText(k.tag),pad=8,th=tagText.getTextSize()+8;
-    float lx=Math.min(Math.max(cx-tw/2-pad,0),getWidth()-tw-2*pad),ly=Math.min(cy+r+3,getHeight()-th);
+    float lx=Math.min(Math.max(cx-tw/2-pad,0),W-tw-2*pad),ly=Math.min(cy+r+3,H-th);
     RectF pill=new RectF(lx,ly,lx+tw+2*pad,ly+th);fill.setColor(0xf010171d);c.drawRoundRect(pill,10,10,fill);
     edge.setColor(k.color);edge.setStrokeWidth(3);c.drawRoundRect(pill,10,10,edge);edge.setColor(0xff000000);
     tagText.setColor(k.color);c.drawText(k.tag,lx+pad,ly+th-8-tagText.descent()/2,tagText);
    }
   }
+  c.restore();
  }
 }

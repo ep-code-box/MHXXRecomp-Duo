@@ -38,6 +38,11 @@ final class DexBattlePanel extends LinearLayout {
     // Favourite actions, stored as -n: the buttons the game's own tips give for them (MHXX JP 1.5.1, default controls)
     static final String[] ACTIONS={"","킥","웅크리기","카메라 뒤로","채팅"};
     private DexWeaknessView weakness;
+    // the quest's whole hunting ground with its areas (①start ②roaming ③rest, as the quest page's map) over the map's
+    // place, opened and closed by a small tab at its corner - a touch on the map itself still switches the game's map
+    private android.widget.FrameLayout stageBox;
+    private TextView stageTab;
+    private int stageQuest=-1;
     private DexArtsView artsNow;  // (outside a quest: the Hunter Arts equipped now, where the quest's are)
     private String[] artNames;
     private int[] artIds = new int[0];
@@ -130,6 +135,8 @@ final class DexBattlePanel extends LinearLayout {
                     if(c==moves){place(c,x[2],26f,x[4],168f,ux,uy);continue;}  // (a Prowler's moves where the Hunter Arts are)
                     if(c==weakness){place(c,x[1],168f,x[2],237f,ux,uy);continue;}
                     if(c==artsNow){place(c,x[2],26f,x[4],168f,ux,uy);continue;}
+                    if(c==stageBox){place(c,x[1],26f,x[2],168f,ux,uy);continue;}
+                    if(c==stageTab){int tl=(int)(x[1]*ux)+dp(4),tt=(int)(2f*uy)+dp(4);c.layout(tl,tt,tl+c.getMeasuredWidth(),tt+c.getMeasuredHeight());continue;}
                     int slot=-1;for(int k=0;k<buttons.length;k++)if(c==buttons[k])slot=k;
                     if(slot<0)continue;
                     if(slot<3||slot>=7){int row=slot<3?slot:slot-7;float lx=slot<3?x[0]:x[0]+sx;place(c,lx,26f+71f*row,lx+sx,row==2?237f:97f+71f*row,ux,uy);}
@@ -139,7 +146,8 @@ final class DexBattlePanel extends LinearLayout {
             }
             @Override protected void onMeasure(int ws,int hs){
                 int w=MeasureSpec.getSize(ws),h=MeasureSpec.getSize(hs);
-                for(int i=0;i<getChildCount();i++)getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
+                for(int i=0;i<getChildCount();i++){View c=getChildAt(i);if(c==stageTab){c.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.AT_MOST),MeasureSpec.makeMeasureSpec(h,MeasureSpec.AT_MOST));continue;}
+                    c.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));}
                 setMeasuredDimension(w,h);
             }
         };
@@ -153,6 +161,11 @@ final class DexBattlePanel extends LinearLayout {
         weakness=new DexWeaknessView(context);leftBody.addView(weakness);
         artsNow=new DexArtsView(context);artsNow.setVisibility(GONE);leftBody.addView(artsNow);
         horn=new DexHornView(context);horn.setVisibility(GONE);leftBody.addView(horn);  // over the map while a horn is ours
+        stageBox=new android.widget.FrameLayout(context);stageBox.setBackground(DexWindow.drawable(DexWindow.PANEL,getResources().getDisplayMetrics().density));
+        stageBox.setPadding(dp(3),dp(3),dp(3),dp(3));stageBox.setVisibility(GONE);leftBody.addView(stageBox);
+        stageBox.setOnClickListener(new View.OnClickListener(){public void onClick(View v){stageBox.setVisibility(GONE);paintTab();}});
+        stageTab=label("①②③",10,0xfff0c668);stageTab.setTypeface(null,Typeface.BOLD);stageTab.setPadding(dp(6),dp(1),dp(6),dp(1));stageTab.setVisibility(GONE);leftBody.addView(stageTab);
+        stageTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){stageBox.setVisibility(stageBox.getVisibility()==VISIBLE?GONE:VISIBLE);paintTab();}});
         moves=new DexMovesView(context,new DexMovesView.Pick(){public void pick(int move){
             if(!maySelect){hint.setText("동작이 끝난 뒤 선택해 줘");return;}
             try{if(nativeSelect(move)){lastResult=1;useWhenSelected(move,0);}}catch(UnsatisfiedLinkError ignored){}
@@ -194,8 +207,17 @@ final class DexBattlePanel extends LinearLayout {
             if(arts!=null)arts.animate().alpha(1f).setDuration(200).start();
         }},110+25L*5);
     }
-    void hunting(boolean value){hunting=value;paint();}
+    void hunting(boolean value){hunting=value;if(!value&&stageBox!=null&&stageBox.getVisibility()==VISIBLE){stageBox.setVisibility(GONE);paintTab();}paint();}
     void weakness(String text){if(weakness!=null)weakness.set(text);}
+    int stageQuest(){return stageQuest;}
+    /** The quest's ground with its areas marked (null: none for this quest); the tab shows while there is one. */
+    void stageMap(int quest,DexMapView map){
+        stageQuest=quest;if(stageBox==null)return;stageBox.removeAllViews();
+        if(map!=null)stageBox.addView(map,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        else stageBox.setVisibility(GONE);
+        stageTab.setVisibility(map!=null?VISIBLE:GONE);paintTab();
+    }
+    private void paintTab(){if(stageTab!=null)stageTab.setBackground(DexWindow.button(stageBox.getVisibility()==VISIBLE,getResources().getDisplayMetrics().density));}
     void inventorySnapshot(JSONObject snapshot){
         savedPouch.clear();JSONObject items=snapshot.optJSONObject("pouchItems");if(items==null)return;
         for(Iterator<String> it=items.keys();it.hasNext();){String key=it.next();try{savedPouch.put(Integer.parseInt(key),items.optInt(key));}catch(NumberFormatException ignored){}}

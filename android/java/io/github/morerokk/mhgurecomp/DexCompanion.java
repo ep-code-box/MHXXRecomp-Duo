@@ -451,7 +451,15 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 if(builder!=null)builder.setVisibility(android.view.View.GONE);
                 if(battle==null){battle=new DexBattlePanel(getContext());if(saveSnapshot!=null)battle.inventorySnapshot(saveSnapshot);root.addView(battle,new LinearLayout.LayoutParams(-1,0,1));}
                 battle.hunting(town==255&&live>0);
-                try{String w=fieldGuide==null?null:fieldGuide.weakness(index.get(live),saveSnapshot);battle.weakness(w);}catch(Exception ignored){}battle.setVisibility(android.view.View.VISIBLE);return;
+                try{String w=fieldGuide==null?null:fieldGuide.weakness(index.get(live),saveSnapshot);battle.weakness(w);}catch(Exception ignored){}
+                // (the quest's ground with its areas, as the quest page's map, behind the map's ①②③ tab)
+                if(battle.stageQuest()!=live){DexMapView stage=null;JSONObject sq=index.get(live);
+                    if(fieldGuide!=null&&sq!=null&&live>0)try{java.util.ArrayList<DexMapView.Mark> marks=new java.util.ArrayList<>();
+                        String tracked=getContext().getSharedPreferences("mhxx-dex-farm",Context.MODE_PRIVATE).getString("items","[]");
+                        if(DexFieldGuide.isPoints(sq))fieldGuide.pointMarks(sq,marks);else if(DexFieldGuide.isDelivery(sq))fieldGuide.gatherMarks(sq,tracked,marks,true);else fieldGuide.monsterMarks(sq,marks);
+                        if(!marks.isEmpty())stage=DexMapView.create(getContext(),fieldGuide.questLocation(sq),marks);
+                    }catch(Exception e){android.util.Log.w("MHXXDex","battle stage map",e);}
+                    battle.stageMap(live,stage);}battle.setVisibility(android.view.View.VISIBLE);return;
             }
             if(section==4){
                 pane.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);
