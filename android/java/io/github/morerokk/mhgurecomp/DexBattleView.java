@@ -16,6 +16,7 @@ final class DexBattleView extends SurfaceView implements SurfaceHolder.Callback 
     DexBattleView(Context context) {
         super(context);
         setFocusable(false);
+        setZOrderMediaOverlay(true);  // (over the game's own surface when both are in one window)
         getHolder().addCallback(this);
     }
     @Override public void surfaceCreated(SurfaceHolder holder) { attach(holder); }

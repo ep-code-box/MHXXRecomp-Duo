@@ -25,12 +25,15 @@ import java.util.HashMap;
 
 /** Android only: a touch companion on a secondary display, owned by the SDL activity.
  * A non-focusable Presentation keeps gamepad/keyboard focus on the game. No save writes.
+ * With one screen only, the same panel is a 4:3 window over the game, shown and hidden with both sticks pressed
+ * (toggle(), MHGUActivity.dispatchKeyEvent).
  */
 final class DexCompanion implements DisplayManager.DisplayListener {
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DisplayManager displays;
     private Panel panel;
+    private android.widget.FrameLayout overlay;  // (one screen: what holds the panel over the game)
     private boolean running;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -56,10 +59,16 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     void stop() {
         running = false; handler.removeCallbacks(tick);
         displays.unregisterDisplayListener(this);
-        if (panel != null) { panel.dismiss(); panel = null; }
+        drop();
     }
-    private void attach() {
-        if (!running || activity.isFinishing()) return;
+    private void drop() {
+        if (overlay != null) { ((android.view.ViewGroup)overlay.getParent()).removeView(overlay); overlay = null; if (panel != null) panel.release(); }
+        else if (panel != null) panel.dismiss();
+        panel = null;
+    }
+    private Display second() {
+        // (for trying the one-screen window on a two-screen device: a file "force-single-screen" in the app's folder)
+        if (new java.io.File(activity.getExternalFilesDir(null), "force-single-screen").exists()) return null;
         int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
         Display chosen = null;
         for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
@@ -68,9 +77,14 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         if (chosen == null) for (Display d : displays.getDisplays())
             if (d.isValid() && d.getDisplayId() != own && d.getDisplayId() != Display.DEFAULT_DISPLAY
                     && (d.getFlags() & Display.FLAG_PRIVATE) == 0) { chosen = d; break; }
+        return chosen;
+    }
+    private void attach() {
+        if (!running || activity.isFinishing()) return;
+        Display chosen = second();
         if (chosen == null) return;
-        if (panel != null && panel.getDisplay().getDisplayId() == chosen.getDisplayId()) return;
-        if (panel != null) panel.dismiss();
+        if (panel != null && overlay == null && panel.getDisplay().getDisplayId() == chosen.getDisplayId()) return;
+        drop();
         try {
             panel = new Panel(activity, chosen);
             panel.show();
@@ -79,8 +93,27 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     @Override public void onDisplayAdded(int id) { attach(); }
     @Override public void onDisplayChanged(int id) { attach(); }
     @Override public void onDisplayRemoved(int id) {
-        if (panel != null && panel.getDisplay().getDisplayId() == id) { panel.dismiss(); panel = null; }
+        if (panel != null && overlay == null && panel.getDisplay().getDisplayId() == id) drop();
         attach();
+    }
+    /** One screen only: the panel over the game, shown and hidden. The game keeps the controller. */
+    void toggle() {
+        if (!running || activity.isFinishing() || second() != null) return;
+        if (overlay != null) {
+            boolean show = overlay.getVisibility() != android.view.View.VISIBLE;
+            if (!show) panel.releaseTouch();
+            overlay.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
+            return;
+        }
+        panel = new Panel(activity, activity.getWindowManager().getDefaultDisplay());
+        android.view.View view = panel.embed();
+        android.view.View screen = activity.findViewById(android.R.id.content);
+        int w = screen.getWidth(), h = screen.getHeight();
+        view.setClickable(true);  // (touches on it don't reach the game; beside it they do)
+        overlay = new android.widget.FrameLayout(activity);
+        overlay.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        overlay.addView(view, new android.widget.FrameLayout.LayoutParams(Math.min(w, h * 4 / 3), -1, Gravity.CENTER_HORIZONTAL));
+        activity.addContentView(overlay, new android.view.ViewGroup.LayoutParams(-1, -1));
     }
 
     static final class Panel extends Presentation {
@@ -122,13 +155,19 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             readingSave=true;
             new Thread(new Runnable(){public void run(){
                 try{final JSONObject snapshot=DexInventory.read(file);new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){
-                    readingSave=false;if(!isShowing())return;saveSnapshot=snapshot;saveStamp=snapshot.optLong("saved");saveError=null;saveCleared.clear();
+                    readingSave=false;if(!alive())return;saveSnapshot=snapshot;saveStamp=snapshot.optLong("saved");saveError=null;saveCleared.clear();
                     JSONArray bits=snapshot.optJSONArray("clearedIndices");if(bits!=null)for(int i=0;i<bits.length();i++)saveCleared.add(bits.optInt(i));
                     if(builder!=null)builder.inventorySnapshot(snapshot);if(battle!=null)battle.inventorySnapshot(snapshot);if(section==1 || (section==0&&!pinned))render();
-                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if((section==1 || (section==0&&!pinned))&&isShowing())render();}});}
+                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if((section==1 || (section==0&&!pinned))&&alive())render();}});}
             }},"MHXXDex-progress-reader").start();
         }
         Panel(Context c, Display d) { super(c, d); }
+        private boolean embedded, released;
+        /** The panel's views without its own window, for the one-screen overlay. */
+        android.view.View embed() { embedded = true; create(); ((android.view.ViewGroup)root.getParent()).removeView(root); return root; }
+        private boolean alive() { return embedded ? !released : isShowing(); }
+        void releaseTouch() { if (battle != null) battle.releaseTouch(); }
+        void release() { released = true; releaseTouch(); if (builder != null) { builder.destroy(); builder = null; } }
         private float density() { return getContext().getResources().getDisplayMetrics().density; }
         private int dp(float value) { return (int)(value * getContext().getResources().getDisplayMetrics().density + .5f); }
         private LinearLayout column() { LinearLayout l = new LinearLayout(getContext()); l.setOrientation(LinearLayout.VERTICAL); return l; }

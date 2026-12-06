@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -30,6 +31,20 @@ public class MHGUActivity extends SDLActivity {
     public static native String nativeDexShop();
     public static native String nativeDexTextPath(int table,boolean original);
     private DexCompanion dex;
+
+    // Both sticks pressed together: with one screen, the companion over the game (DexCompanion.toggle). The presses
+    // still go to the game.
+    private boolean leftStick, rightStick, toggled;
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_BUTTON_THUMBL || key == KeyEvent.KEYCODE_BUTTON_THUMBR) {
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            if (key == KeyEvent.KEYCODE_BUTTON_THUMBL) leftStick = down; else rightStick = down;
+            if (leftStick && rightStick && !toggled) { toggled = true; if (dex != null) dex.toggle(); }
+            else if (!leftStick && !rightStick) toggled = false;
+        }
+        return super.dispatchKeyEvent(event);
+    }
 
     @Override protected void onStart() {
         super.onStart();
