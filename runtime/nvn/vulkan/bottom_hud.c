@@ -637,8 +637,19 @@ void bottom_hud_touch(bool down, uint32_t u, uint32_t v) {
             if (k->nsrc && (!seen || seen + 1 < g_present_count)) continue;
             atomic_store(&touched, group);
             switch (placed[p].kind) {
-            case K_ARTS3V: case K_ARTS1V: case K_ARTS2V: case K_ARTS2W: if(!was_down)hunterarts_press(fy < 1.0f / 3 ? 0 : fy < 2.0f / 3 ? 1 : 2); break;
-            case K_ARTS3H: if(!was_down)hunterarts_press(fx < 1.0f / 3 ? 0 : fx < 2.0f / 3 ? 1 : 2); break;
+            // (the game packs the arts equipped to the bottom - one art alone in the last row: the slot is the rows of
+            // this panel drawn above the one touched, not the row itself; seen 2026-12-06, 絶対回避 alone did nothing)
+            case K_ARTS3V: case K_ARTS1V: case K_ARTS2V: case K_ARTS2W: case K_ARTS3H:
+                if (!was_down) {
+                    int row = part > 2 ? 2 : part;
+                    unsigned slot = 0;
+                    for (int r = 0; r < row; r++) {
+                        uint64_t at = atomic_load(&panel_frame[p * 3 + r]);
+                        if (at && at + 1 >= g_present_count) slot++;
+                    }
+                    hunterarts_press(slot);
+                }
+                break;
             case K_ITEMBAR:
                 // (the sides turn the bar one item per touch, through the wheel's path: hle/itembar.c, with the game's
                 // own checks; the middle uses the item, Y as on a pad)
