@@ -64,7 +64,9 @@ static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n) {
     memcpy(hd + 4, type, 4);
     fwrite(hd, 1, 8, f);
     if (n) fwrite(data, 1, n, f);
-    uint32_t crc = crc32(crc32(0, (const Bytef *)type, 4), data, n);
+    uint32_t crc = crc32(0, (const Bytef *)type, 4);
+    // zlib's crc32(crc, NULL, 0) resets the CRC instead of keeping it (IEND has no payload).
+    if (n) crc = crc32(crc, data, n);
     be32(hd, crc);
     fwrite(hd, 1, 4, f);
 }

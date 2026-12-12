@@ -74,6 +74,31 @@ def tiny_archive(entries):
     return b'ARC\0'+struct.pack('<HHI',7,len(entries),0)+table+payload
 
 
+
+def validate_png(path, dimensions):
+    data=path.read_bytes()
+    if data[:8] != b'\x89PNG\r\n\x1a\n': raise ValueError('Invalid PNG signature: '+path.name)
+    pos=8; header=False; pixels=False; ended=False
+    while pos<len(data):
+        if pos+12>len(data): raise ValueError('Truncated PNG: '+path.name)
+        length=struct.unpack_from('>I',data,pos)[0];end=pos+12+length
+        if end>len(data): raise ValueError('Truncated PNG chunk: '+path.name)
+        kind=data[pos+4:pos+8];payload=data[pos+8:pos+8+length]
+        actual=zlib.crc32(kind+payload)&0xffffffff
+        if struct.unpack_from('>I',data,pos+8+length)[0]!=actual:
+            raise ValueError('Invalid PNG CRC '+kind.decode('ascii',errors='replace')+': '+path.name)
+        if kind==b'IHDR':
+            if pos!=8 or length!=13 or struct.unpack_from('>II',payload)!=dimensions:
+                raise ValueError('Invalid PNG dimensions: '+path.name)
+            header=True
+        if kind==b'IDAT':pixels=True
+        if kind==b'IEND':
+            if length or end!=len(data): raise ValueError('Invalid PNG ending: '+path.name)
+            ended=True
+        pos=end
+    if not(header and pixels and ended): raise ValueError('Incomplete PNG: '+path.name)
+
+
 def sha(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -112,7 +137,8 @@ def build(romfs, patch, extractor, output):
         for filename,name in TEXTURES.items():
             if name not in index: raise ValueError('Texture decoder did not produce '+filename)
             src,dimensions=index[name]; minimum=MIN_SIZE[filename]
-            if any(a<b for a,b in zip(dimensions,minimum)) or src.read_bytes()[:8] != b'\x89PNG\r\n\x1a\n': raise ValueError('Invalid UI image: '+filename)
+            if any(a<b for a,b in zip(dimensions,minimum)): raise ValueError('Invalid UI image: '+filename)
+            validate_png(src,dimensions)
             shutil.copyfile(src,stage/filename)
         item=data[ITEM_TABLE][1]
         if len(item)<8: raise ValueError('Truncated item icon table')
