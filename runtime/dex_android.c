@@ -6,6 +6,7 @@
 #include "romfs.h"
 #include "config.h"
 #include "shop_selection.h"
+#include "hle/itembar.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -70,6 +71,9 @@ JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_na
 JNIEXPORT jboolean JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexKey(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return g_config.android_overlay_key != 0;
+}
+JNIEXPORT jboolean JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexReady(JNIEnv *env,jclass cls) {
+    (void)env;(void)cls;ItembarSnapshot now;itembar_read_now(&now);return now.mode_valid?JNI_TRUE:JNI_FALSE;
 }
 JNIEXPORT jint JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexTown(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
@@ -136,6 +140,15 @@ JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nati
 JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexGameIcons_nativePanelSheet(JNIEnv *env, jclass cls, jstring jarc) {
     (void)cls;
     return texture_pixels(env, jarc, "GUI\\99_texture\\HD_custom_pnl2_BM_NOMIP");
+}
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexWindow_nativeWindowSheet(JNIEnv *env, jclass cls, jstring jarc) {
+    (void)cls;
+    return texture_pixels(env, jarc, "GUI\\99_texture\\HD_window_BM_MQ_NOMIP");
+}
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexWindow_nativeDecorSheet(JNIEnv *env, jclass cls, jstring jarc, jint slot) {
+    (void)cls;
+    static const char *names[]={"GUI\\99_texture\\HD_lobby00_BM_NOMIP", "GUI\\99_texture\\HD_questCounter_BM_NOMIP", "GUI\\99_texture\\HD_load00_BM_NOMIP"};
+    return slot>=0 && slot<3 ? texture_pixels(env,jarc,names[slot]) : NULL;
 }
 static jintArray texture_pixels(JNIEnv *env, jstring jarc, const char *name) {
     uint32_t w = 0, h = 0;

@@ -22,7 +22,7 @@ final class DexWeaknessView extends View {
     private int shown;
 
     DexWeaknessView(Context context) {
-        super(context);
+        super(context); DexWindow.watch(this);
         DexGameIcons.loadMonsters(new Runnable() { public void run() { postInvalidate(); } });
     }
     private float dp(float n) { return n * getResources().getDisplayMetrics().density; }
@@ -64,38 +64,16 @@ final class DexWeaknessView extends View {
             draw(c, "◀", in + arrow * .5f + dp(1), h * .5f + as * .36f, as, 0xfff8d058, Paint.Align.CENTER, arrow * 2);
             draw(c, "▶", w - in - arrow * .5f - dp(1), h * .5f + as * .36f, as, 0xfff8d058, Paint.Align.CENTER, arrow * 2);
         }
-        // the icon, its name small under it ("1/3" on its corner when there are several)
-        float name = Math.min(h * .14f, dp(10)), top = in + dp(2), s = Math.max(dp(16), h - 2 * in - name * 1.5f - dp(3));
-        Bitmap b = DexGameIcons.monster(icon);
-        float ix = x0 + dp(2), colW = Math.max(s + dp(10), Math.min(w * .4f, s * 1.6f));
-        r.set(ix + (colW - s) * .5f, top, ix + (colW + s) * .5f, top + s);
-        if (b != null) { paint.setFilterBitmap(false); c.drawBitmap(b, null, r, paint); }
-        else { paint.setStyle(Paint.Style.FILL); paint.setColor(0xff1b120a); c.drawRoundRect(r, dp(4), dp(4), paint); }
-        if (many) {
-            String pg = (shown + 1) + "/" + lines.length; float ps = name * .95f; text.setTextSize(ps);
-            float pw = text.measureText(pg) + dp(6);
-            paint.setStyle(Paint.Style.FILL); paint.setColor(0xc0120c07);
-            RectF t = new RectF(r.left, r.top, r.left + pw, r.top + ps * 1.35f); c.drawRect(t, paint);
-            draw(c, pg, t.centerX(), t.bottom - ps * .3f, ps, 0xfff8d058, Paint.Align.CENTER, w);
-        }
-        draw(c, p[0], ix + colW * .5f, h - in - name * .45f, name, 0xffffffff, Paint.Align.CENTER, colW);
-        // at the right: the elements ("용 › 번개", each in its colour) and the weak spot
-        float tx = ix + colW + dp(6), room = x1 - tx;
-        float s1 = Math.min(h * .2f, dp(15)), lab = s1 * .66f, y1 = h * .44f, y2 = h * .82f;
-        draw(c, "속성", tx, y1 - s1 * 1.05f, lab, 0xffb0a48a, Paint.Align.LEFT, room);
-        float x = tx;
-        if (p.length > 1 && !p[1].contains(">")) draw(c, p[1], x, y1, s1 * .8f, 0xffb0a48a, Paint.Align.LEFT, room);
-        else if (p.length > 1) {
-            String[] e = p[1].split(" > ");
-            for (int i = 0; i < e.length && x < x1; i++) {
-                if (i > 0) x += draw(c, " › ", x, y1, s1 * .8f, 0xffb0a48a, Paint.Align.LEFT, x1 - x);
-                x += draw(c, e[i], x, y1, i == 0 ? s1 : s1 * .82f, color(e[i]), Paint.Align.LEFT, x1 - x);
-            }
-        }
-        if (p.length > 2) {
-            draw(c, "급소", tx, y2 - s1 * .95f, lab, 0xffb0a48a, Paint.Align.LEFT, room);
-            draw(c, p[2], tx, y2, s1 * .82f, 0xfff0c668, Paint.Align.LEFT, room);
-        }
+        // A two-line strip, the same height as one favourite row.
+        float iconSize=Math.min(dp(32),h-2*in),ix=x0+dp(3),cy=h*.5f;
+        Bitmap b=DexGameIcons.monster(icon);r.set(ix,cy-iconSize*.5f,ix+iconSize,cy+iconSize*.5f);
+        if(b!=null){paint.setFilterBitmap(false);c.drawBitmap(b,null,r,paint);}
+        float tx=ix+iconSize+dp(7),room=x1-tx,size=Math.min(dp(13),h*.23f);
+        String title=p[0]+(many?"  "+(shown+1)+"/"+lines.length:"");
+        draw(c,title,tx,h*.41f,size,0xffffffff,Paint.Align.LEFT,room);
+        String elements=p.length>1?p[1].replace(" > "," › "):"";
+        String detail=elements+(p.length>2?" · "+p[2]:"");
+        draw(c,detail,tx,h*.72f,size*.9f,DexWindow.CREAM,Paint.Align.LEFT,room);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {

@@ -3,7 +3,30 @@
 .map{position:relative;margin:8px 0;background:#0b0805;border:2px solid #1b120a;box-shadow:0 0 0 1px #c9a44a;overflow:hidden}.map img{width:100%;display:block;image-rendering:pixelated}.mk{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:3px solid;box-shadow:0 0 0 2px #000a;pointer-events:none}.mk.thin{border-width:2px;border-style:dashed}.mt{position:absolute;transform:translate(-50%,0);font-size:11px;font-weight:bold;padding:0 4px;border-radius:6px;white-space:nowrap;color:#120c07;pointer-events:none}.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:4px}.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid;margin-right:4px;vertical-align:-1px}
 .sel{width:100%;text-align:left}.overlay{position:fixed;inset:0;background:#000b;z-index:9;display:flex;align-items:flex-end}.sheet{background:#2a1a0e;border-top:2px solid #c9a44a;width:100%;max-height:80vh;overflow:auto;padding:8px}.sheet .row{position:sticky;top:0;background:#2a1a0e;padding-bottom:6px}.opt{display:block;width:100%;text-align:left;margin:3px 0}.opt.on{--f:#7a5a1c;color:#f0c668}
 .bar{height:8px;background:#1b120a;border:1px solid #5a4426;margin:6px 0;overflow:hidden}.bar i{display:block;height:100%;background:#a3d5a4}
-.wishrow{align-items:center;border-bottom:1px solid #ffffff14;padding:4px 0}.wishrow button{flex:0 0 auto;min-width:6em}</style></head><body>
+.wishrow{align-items:center;border-bottom:1px solid #ffffff14;padding:4px 0}.wishrow button{flex:0 0 auto;min-width:6em}
+/* Only map-bearing material/field pages split; the existing shell and other views keep their layout. */
+body.map-split-page{overflow:hidden}
+#app.map-split{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);gap:8px;min-height:0;overflow:hidden;padding-top:4px}
+.map-aside,.map-details{min-width:0;min-height:0}
+.map-aside{display:flex;flex-direction:column;margin:0;padding:8px;border:1px solid #8b6c32;background:#21150d}
+.map-aside h3{margin:0 0 6px;font-size:13px}
+.map-choices{display:flex;gap:4px;overflow-x:auto;flex:0 0 auto;padding-bottom:6px}
+.map-choices button{flex:0 0 auto;padding:5px 8px;white-space:nowrap}
+.map-choices button[aria-pressed=true]{background:#c9a44a;color:#8b211b}
+.map-deck{flex:1;min-height:0;overflow:hidden}
+.map-page{display:none;height:100%;min-height:0;flex-direction:column;align-items:center}
+.map-page.active{display:flex}
+.map-page .map{flex:0 0 auto;max-width:100%;margin:4px auto}
+.map-page .legend{flex:0 0 auto;justify-content:center;font-size:10px}
+.map-page>p{flex:0 0 auto;font-size:10px;margin:4px 0}
+.map-page .mk.focus{border-color:#ffdf68!important;box-shadow:0 0 0 3px #2a1a0e,0 0 0 5px #ffdf68}
+.map-page .mt.focus{background:#ffdf68!important}
+.map-details{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:3px}
+.map-details>.card:first-child{margin-top:0}
+.map-details .source-picked{outline:1px solid #c9a44a;outline-offset:-1px;background:#3a2816}
+.map-details h2{font-size:16px}.map-details .source-map-jump{min-height:32px;padding:4px 8px;margin:4px 0}
+.source-top-actions{display:flex;gap:6px;margin:6px 0}.source-top-actions button{flex:1;min-width:0;padding:5px 7px}.source-counts{font-size:11px;margin:4px 0 6px}.map-empty{color:#a89a80;font-size:12px;line-height:1.6;padding:12px 4px}
+</style></head><body>
 <div class="fixed"><div class="row"><button onclick="view='wish';render()">찜 목록</button><button onclick="view='field';render()">사냥·채집</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="bad" style="padding-top:5px" hidden></div></div>
 <main id="app"></main>
 <script>const EQUIPMENT=/*EQUIPMENT*/null;const QUEST_DATA=/*QUESTS*/null;const FIELD_DATA=/*FIELD*/null;const MAP_DATA=/*MAPS*/null;/*CORE*//*FIELD_CORE*/
@@ -92,10 +115,10 @@ const MAP_NAMES={start:'시작',rest:'휴식',move:'이동 가능',special:'특�
 // marks: [{area:'3'|'camp', kind, tag}]; one ring per area (the first kind given wins the colour), tags joined
 function mapHTML(location,marks){const m=MAP_DATA?.maps?.[fieldBaseLocation(location)];if(!m||!marks.length)return '';const by={},off=[];
  for(const k of marks){const box=k.area==='camp'?m.camp[0]:m.areas[k.area];if(!box){if(!off.includes(k.area))off.push(k.area);continue;}(by[k.area]||={box,kinds:[],tags:[]});by[k.area].kinds.push(k.kind);if(k.tag&&!by[k.area].tags.includes(k.tag))by[k.area].tags.push(k.tag);}
- let h=`<div class="map"><img src="data:image/png;base64,${m.png}" alt="">`;const used=new Set();
- for(const a of Object.values(by)){const [x,y,w,bh]=a.box,cx=(x+w/2)/m.w*100,cy=(y+bh/2)/m.h*100,d=(Math.max(w,bh)+12)/m.w*100,kind=a.kinds[0],c=MAP_COLORS[kind];a.kinds.forEach(k=>used.add(k));
-  h+=`<span class="mk${a.kinds.every(k=>k==='move')?' thin':''}" style="left:${cx}%;top:${cy}%;width:${d}%;border-color:${c}"></span>`;
-  if(a.tags.length)h+=`<span class="mt" style="left:${Math.min(Math.max(cx,9),91)}%;top:${Math.min(cy+d/2*m.w/m.h,94)}%;background:${c}">${esc(a.tags.join('·'))}</span>`;}
+ let h=`<div class="map" data-location="${fieldBaseLocation(location)}"><img src="data:image/png;base64,${m.png}" alt="">`;const used=new Set();
+ for(const [area,a] of Object.entries(by)){const [x,y,w,bh]=a.box,cx=(x+w/2)/m.w*100,cy=(y+bh/2)/m.h*100,d=(Math.max(w,bh)+12)/m.w*100,kind=a.kinds[0],c=MAP_COLORS[kind];a.kinds.forEach(k=>used.add(k));
+  h+=`<span data-area="${esc(area)}" class="mk${a.kinds.every(k=>k==='move')?' thin':''}" style="left:${cx}%;top:${cy}%;width:${d}%;border-color:${c}"></span>`;
+  if(a.tags.length)h+=`<span data-area="${esc(area)}" class="mt" style="left:${Math.min(Math.max(cx,9),91)}%;top:${Math.min(cy+d/2*m.w/m.h,94)}%;background:${c}">${esc(a.tags.join('·'))}</span>`;}
  h+='</div><div class="legend">'+[...used].map(k=>`<span><i style="border-color:${MAP_COLORS[k]}"></i>${MAP_NAMES[k]}</span>`).join('')+'</div>';
  if(off.length)h+=`<p class="muted">지도에 번호가 없는 곳: ${esc(off.map(a=>a==='camp'?'베이스캠프':'구역 '+a).join(', '))}</p>`;return h;}
 function areaKey(area){if(area==='Base Camp')return 'camp';const n=String(area).match(/\d+/);return n?n[0]:area;}
@@ -124,9 +147,9 @@ function fieldHTML(){let h='<div class="card"><h2>몬스터 · 채집 현장 정
 function fieldSourceHTML(id){let h='<h3>채집 · 몬스터 소재 입수처</h3>'+fieldRankSelect();const gathers=fieldGatherRows(FIELD_DATA,id,fieldRankFilter),drops=fieldDropRows(FIELD_DATA,id,fieldRankFilter),limit=sourceExpanded?Infinity:12;
  h+='<p class="muted">일본 MHXX 소재 보상표 우선 · 채집과 일부 항목은 MHGU 참고 자료예요. 확률은 각 추첨표 기준이에요.</p>';
  const byLoc={};for(const r of gathers)(byLoc[fieldBaseLocation(r.location)]||=[]).push(r);const locs=Object.entries(byLoc);
- for(const [loc,rows] of locs.slice(0,sourceExpanded?Infinity:3)){const best={};for(const r of rows){const k=areaKey(r.area);best[k]=Math.max(best[k]||0,r.chance);}h+=`<div class="source"><b>${esc(fx.locations[loc]?.name?.split('・')[0])} 채집 지도</b>${gatherMapHTML(+loc,rows.map(r=>({...r,id:-1})),r=>best[areaKey(r.area)]+'%')}</div>`;}
- if(!sourceExpanded&&locs.length>3)h+=`<p class="muted">채집 지역 ${locs.length}곳 중 3곳 지도만 보여요. 아래 전체 펼치기로 모두 볼 수 있어요.</p>`;
- for(const r of gathers.slice(0,limit))h+=`<div class="source"><b>${esc(fx.locations[r.location]?.name)} · ${esc(r.area)}</b><p>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}%</p><div class="muted">${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} · 포인트 그룹 #${r.group}</div>${button('해당 지역 전체 채집',`fieldLocation=${r.location};fieldMonster=null;view='field';render()`)}</div>`;
+ for(const [loc,rows] of locs){const best={};for(const r of rows){const k=areaKey(r.area);best[k]=Math.max(best[k]||0,r.chance);}h+=`<div class="source"><b>${esc(fx.locations[loc]?.name?.split('・')[0])} 채집 지도</b>${gatherMapHTML(+loc,rows.map(r=>({...r,id:-1})),r=>best[areaKey(r.area)]+'%')}</div>`;}
+ if(!locs.length){const seenMaps=new Set();for(const r of drops){const m=fx.monsters[r.monster];for(const habitat of m?.habitats||[]){const key=fieldBaseLocation(habitat.location);if(seenMaps.has(key))continue;const map=habitatMapHTML(habitat);if(map){seenMaps.add(key);h+=`<div class="source"><b>${esc(m.name)} · ${esc(fx.locations[habitat.location]?.name||'출현 지역')}</b>${map}</div>`;}}}}
+ for(const r of gathers.slice(0,limit))h+=`<div class="source" data-map-location="${fieldBaseLocation(r.location)}" data-map-area="${esc(areaKey(r.area))}"><b>${esc(fx.locations[r.location]?.name)} · ${esc(r.area)}</b><p>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}%</p><div class="muted">${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} · 포인트 그룹 #${r.group}</div>${button('지도에서 구역 보기',`chooseSourceMap(${fieldBaseLocation(r.location)},'${areaKey(r.area)}')`,'source-map-jump')}${button('해당 지역 전체 채집',`fieldLocation=${r.location};fieldMonster=null;view='field';render()`)}</div>`;
  for(const r of drops.slice(0,limit)){const m=fx.monsters[r.monster];h+=`<div class="source"><b>${esc(m?.name||r.monster)}</b><p>${esc(fieldRank(r.rank))} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · ${r.chance}% · ${r.source?.game==='MHXX'?'일본 MHXX':'MHGU 참고'}</p>${button('출현·이동·휴식 구역',`viewMonster(${r.monster})`)}</div>`;}
  if(!gathers.length&&!drops.length)h+='<p>이 등급의 채집·몬스터 보상 자료가 없어요.</p>';
  if(!sourceExpanded&&(gathers.length>12||drops.length>12))h+=button(`전체 입수처 펼치기 (채집 ${gathers.length} · 몬스터 ${drops.length})`,"sourceExpanded=true;render()",'full');
@@ -289,8 +312,10 @@ function combatAdviceHTML(m){let h='';if(m.hitzones?.length){const type=[4,6,10]
 }
 
 function recipeName(k){const v=k.split(':');if(v[0]==='a')return ix.armor[v[1]+':'+v[2]]?.name||k;if(v[0]==='d')return nameOf(+v[1]);return (ix.weapons[v[1]+':'+v[2]]?.name||k)+' Lv'+v[3];}
-function sourceHTML(id){const item=ix.items[id],entries=EQUIPMENT.sources[id]||[];let h=`<div class="card"><h2>${esc(item?.name||id)}</h2><p>${esc(item?.description||'')}</p>${button('소재 목록으로',"sourceItem=null;render()")}`;
- h+=button(farmGoals.includes(+id)?'이 소재 추적 해제':'이 소재를 사냥 목표로 추적',`toggleFarmGoal(${id})`,'full');
+function sourceHTML(id){const item=ix.items[id],entries=EQUIPMENT.sources[id]||[];
+ const owned=inv?.items?.[id]||0,need=wishTotals()[id]?.need??materialPlan(build,ix,inv,choices).materials.find(m=>m.id===+id)?.need;
+ let h=`<div class="card"><h2>${esc(item?.name||id)}</h2><p class="source-counts">보유 ${owned}${need==null?'':` · 필요 ${need} · <span class="${owned<need?'bad':'good'}">부족 ${Math.max(0,need-owned)}</span>`}</p><details><summary class="muted">소재 설명</summary><p>${esc(item?.description||'')}</p></details><div class="source-top-actions">${button('소재 목록으로',"sourceItem=null;render()")}`;
+ h+=button(farmGoals.includes(+id)?'추적 해제':'소재 추적',`toggleFarmGoal(${id})`)+'</div>';
  h+=fieldSourceHTML(id);
  const seen=new Set(),list=entries.filter(x=>quests[x[0]]).sort((a,b)=>b[3]-a[3]);
  for(const [qid,slot,count,chance] of list){const k=qid+':'+slot;if(seen.has(k))continue;seen.add(k);if(seen.size>12)break;const q=quests[qid];h+=`<div class="source"><div class="${q.kind==='urgent'?'urgent':'tag'}">${q.kind==='key'?'◆ 키퀘':q.kind==='urgent'?'！긴급':''} ${esc(q.category)} ★${q.stars}</div><b>${esc(q.title)}</b><p>${esc(q.goal)} · ${esc(q.stage)}</p><div class="muted">${slot===4?'서브':'퀘스트'} 보상표 추첨 ${chance}% · ${count}개 (퀘스트 전체 획득률과는 달라요)</div>${button('하단 퀘스트 상세 보기',`openQuest(${qid})`,'full')}</div>`;}
@@ -318,6 +343,53 @@ function replaceSelects(){if(typeof document.createElement!=='function')return;f
 function openSelect(sel){closeSelect();const o=document.createElement('div');o.id='selOverlay';o.className='overlay';let h='<div class="sheet"><div class="row"><b>선택</b><button type="button" onclick="closeSelect()">닫기</button></div>';[...sel.options].forEach((opt,i)=>{h+=`<button type="button" class="opt${i===sel.selectedIndex?' on':''}" data-i="${i}">${esc(opt.text)}</button>`;});o.innerHTML=h+'</div>';
  o.onclick=e=>{const t=e.target.closest('[data-i]');if(t){sel.selectedIndex=+t.dataset.i;closeSelect();sel.dispatchEvent(new Event('change',{bubbles:true}));}else if(e.target===o)closeSelect();};document.body.appendChild(o);o.querySelector('.on')?.scrollIntoView({block:'center'});o.querySelector('.on,.opt')?.focus();}
 function closeSelect(){document.getElementById('selOverlay')?.remove();}
-function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=shopHTML()+(message?'<div class="card gold">'+esc(message)+'</div>':'');h+=view==='wish'?wishHTML():view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();if(view==='wish')wishSearchRun();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
+// Move the existing, data-backed maps into a stationary left pane. Keep every original control and reward row on the right.
+let sourceMapLocation=null,sourceMapArea=null,sourceMapRoute='';
+function sizeSourceMap(){
+ const pane=document.querySelector('.map-page.active');if(!pane)return;
+ const map=pane.querySelector('.map'),img=map?.querySelector('img');if(!img)return;
+ const rest=[...pane.children].filter(x=>x!==map).reduce((n,x)=>n+x.getBoundingClientRect().height+8,0);
+ const ratio=(img.naturalWidth||256)/(img.naturalHeight||256);
+ map.style.width=Math.max(1,Math.min(pane.clientWidth,Math.max(1,pane.clientHeight-rest-12)*ratio))+'px';
+}
+function chooseSourceMap(location,area=null){
+ const root=document.getElementById('app');if(!root?.classList.contains('map-split'))return;
+ const pages=[...root.querySelectorAll('.map-page')];const page=pages.find(p=>+p.dataset.location===+location);if(!page)return;
+ sourceMapLocation=+location;sourceMapArea=area==null?null:String(area);
+ for(const p of pages){p.classList.toggle('active',p===page);for(const mark of p.querySelectorAll('[data-area]'))mark.classList.toggle('focus',p===page&&mark.dataset.area===sourceMapArea);}
+ for(const b of root.querySelectorAll('.map-choices button'))b.setAttribute('aria-pressed',String(+b.dataset.location===+location));
+ for(const row of root.querySelectorAll('.map-details .source[data-map-location]'))row.classList.toggle('source-picked',+row.dataset.mapLocation===+location&&row.dataset.mapArea===sourceMapArea);
+ sizeSourceMap();
+}
+function mountMapSplit(){
+ if(typeof document.createElement!=='function')return;
+ const root=document.getElementById('app');document.body.classList.remove('map-split-page');root.classList.remove('map-split');root.style.height='';
+ if(!((view==='materials'&&sourceItem!=null)||(view==='field'&&(fieldLocation||fieldMonster))))return;
+ const route=view+':'+sourceItem+':'+fieldLocation+':'+fieldMonster+':'+fieldRankFilter;
+ if(route!==sourceMapRoute){sourceMapLocation=null;sourceMapArea=null;sourceMapRoute=route;}
+ const maps=[...root.querySelectorAll('.map')],aside=document.createElement('aside'),details=document.createElement('section');
+ aside.className='map-aside';aside.setAttribute('aria-label','지역 지도');details.className='map-details';details.setAttribute('aria-label','소재 획득 정보');
+ details.tabIndex=0;aside.innerHTML='<h3>지역 지도</h3><div class="map-choices" role="group" aria-label="지도 지역 선택"></div><div class="map-deck"></div>';
+ const choices=aside.querySelector('.map-choices'),deck=aside.querySelector('.map-deck'),locations=new Set();
+ for(const map of maps){const location=+map.dataset.location,source=map.closest('.source');
+  const label=fx.locations[location]?.name?.split('・')[0]||'지역 '+location;
+  const page=document.createElement('div');page.className='map-page';page.dataset.location=String(location);
+  const legend=map.nextElementSibling?.classList.contains('legend')?map.nextElementSibling:null;
+  const off=legend?.nextElementSibling?.textContent.startsWith('지도에 번호가 없는 곳:')?legend.nextElementSibling:null;
+  page.appendChild(map);if(legend)page.appendChild(legend);if(off)page.appendChild(off);
+  // Duplicate habitat maps keep their respective right-hand information but share a single map choice.
+  if(!locations.has(location)){locations.add(location);deck.appendChild(page);const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.location=String(location);b.onclick=()=>chooseSourceMap(location);choices.appendChild(b);}
+  if(source&&[...source.children].every(c=>c.tagName==='B'))source.remove();
+ }
+ if(!maps.length)deck.innerHTML='<p class="map-empty">이 소재의 구역 지도 자료가 없어요.<br>오른쪽 입수처와 퀘스트 보상을 확인해 주세요.</p>';
+ while(root.firstChild)details.appendChild(root.firstChild);root.append(aside,details);root.classList.add('map-split');document.body.classList.add('map-split-page');
+ const top=document.querySelector('.fixed')?.getBoundingClientRect().bottom||0;root.style.height=Math.max(1,window.innerHeight-top)+'px';
+ const pick=locations.has(sourceMapLocation)?sourceMapLocation:locations.values().next().value;
+ if(pick!=null)chooseSourceMap(pick,sourceMapArea);
+ for(const img of aside.querySelectorAll('img'))img.onload=sizeSourceMap;
+ requestAnimationFrame(sizeSourceMap);
+}
+if(typeof window.addEventListener==='function')window.addEventListener('resize',()=>{const root=document.getElementById('app');if(root?.classList.contains('map-split')){root.style.height=Math.max(1,window.innerHeight-(document.querySelector('.fixed')?.getBoundingClientRect().bottom||0))+'px';sizeSourceMap();}});
+function render(){if(inventoryLoaded){try{localStorage.setItem('mhxx-draft',JSON.stringify({character:inv?.name,build,targets,choices,rarity,ownedOnly}));}catch(e){}}let h=shopHTML()+(message?'<div class="card gold">'+esc(message)+'</div>':'');h+=view==='wish'?wishHTML():view==='materials'?materialsHTML():view==='saved'?savedHTML():view==='field'?fieldHTML():view==='picker'&&picker?pickerHTML():buildHTML();document.getElementById('app').innerHTML=h;replaceSelects();mountMapSplit();if(view==='wish')wishSearchRun();const route=view+':'+(view==='materials'?sourceItem:view==='picker'?JSON.stringify(picker):'');if(route!==lastRoute){window.scrollTo(0,0);lastRoute=route;}}
 render();
 </script></body></html>

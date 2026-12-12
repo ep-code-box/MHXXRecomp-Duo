@@ -23,7 +23,7 @@ final class DexArtsView extends View {
     private String[] shown = new String[0];
 
     DexArtsView(Context context) {
-        super(context);
+        super(context);DexWindow.watch(this);
         DexGameIcons.loadArtBar(new Runnable() { public void run() { postInvalidate(); } });
     }
 
@@ -39,9 +39,12 @@ final class DexArtsView extends View {
     // it from 13, 17 - as the quest's HUD puts them, seen 2026-12-06 beside the game's own; the name as big as the game's)
     @Override protected void onDraw(Canvas c) {
         Bitmap frame = DexGameIcons.artFrame(), plate = DexGameIcons.artPlate();
-        float w = getWidth(), h = getHeight(), row = h / 3f;
-        for (int i = 0; i < shown.length && i < 3; i++) {
-            float y0 = row * (3 - shown.length + i), bw = w * .92f, bh = row * .9f;
+        float w = getWidth(), h = getHeight(), gap=4*getResources().getDisplayMetrics().density, row = (h-2*gap) / 3f;
+        for (int i = 0; i < 3; i++) {
+            float y0 = (row+gap) * i, bw = w * .92f, bh = row * .9f;
+            DexWindow.draw(c,paint,r,0,y0,w,y0+row,DexWindow.PANEL,getResources().getDisplayMetrics().density);
+            int index=i-(3-Math.min(shown.length,3));
+            if(index<0)continue; // Keep the empty card frame without a name, gauge or action.
             float k = Math.min(bw / 234f, bh / 40f), left = (w - 234f * k) * .5f, top = y0 + (row - 40f * k) * .5f;
             paint.setFilterBitmap(false); paint.setStyle(Paint.Style.FILL);
             if (frame != null && plate != null) {
@@ -57,7 +60,7 @@ final class DexArtsView extends View {
             }
             float size = 20f * k, cx = left + 117f * k, cy = top + 28.5f * k + size * .36f;
             text.setTextSize(size); text.setFakeBoldText(true); text.setTextAlign(Paint.Align.CENTER);
-            String s = TextUtils.ellipsize(shown[i], text, 190f * k, TextUtils.TruncateAt.END).toString();
+            String s = TextUtils.ellipsize(shown[index], text, 190f * k, TextUtils.TruncateAt.END).toString();
             text.setColor(0xff000000); c.drawText(s, cx + k, cy + k, text);
             text.setColor(0xffffffff); c.drawText(s, cx, cy, text);
         }

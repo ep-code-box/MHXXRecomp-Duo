@@ -169,7 +169,7 @@ final class DexHornView extends View {
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight(), pad = w * .025f;
         // the panel: a window of the game's (its combination list's): dark brown, a gold line inside a dark rim
-        DexWindow.draw(c, fill, r, 0, 0, w, h, 0xff2a1a0e, getResources().getDisplayMetrics().density);
+        DexWindow.draw(c, fill, r, 0, 0, w, h, DexWindow.PANEL, getResources().getDisplayMetrics().density);
         if (state == null) return;
         float head = pad * .5f;  // (no title band: the rows take the whole window; the songs light the notes played)
         int n = playable.size();

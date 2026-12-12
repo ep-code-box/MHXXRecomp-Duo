@@ -42,6 +42,7 @@ static void *panel_thread(void *unused) {
             if (fresh || changed) {
                 ANativeWindow_Buffer out;
                 if (ANativeWindow_lock(window, &out, NULL) == 0) {
+                    bottom_hud_apply_mode(picture, PANEL_W, PANEL_H);
                     if (out.width == PANEL_W && out.height == PANEL_H)
                         for (int y = 0; y < PANEL_H; y++)
                             memcpy((uint32_t *)out.bits + y * out.stride, picture + y * PANEL_W, PANEL_W * 4);
@@ -57,6 +58,14 @@ static void *panel_thread(void *unused) {
 static void start_thread(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, panel_thread, NULL) == 0) pthread_detach(t);
+}
+static void set_prowler(bool value){
+    pthread_mutex_lock(&lock);
+    if(bottom_hud_set_prowler(value))fresh=true;
+    pthread_mutex_unlock(&lock);
+}
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhgurecomp_DexBattleView_nativeProwler(JNIEnv *env,jclass cls,jboolean prowler){
+    (void)env;(void)cls;set_prowler(prowler!=0);
 }
 JNIEXPORT void JNICALL Java_io_github_morerokk_mhgurecomp_DexBattleView_nativeSurface(JNIEnv *env, jclass cls, jobject surface) {
     (void)cls;
@@ -79,20 +88,25 @@ JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nati
     (void)cls;
     ItembarSnapshot s;
     bool live = itembar_snapshot(&s);
+    ItembarSnapshot now;
+    itembar_read_now(&now);
+    // The current player wins over the previous mode's still-fresh quest-bar snapshot.
+    if(now.mode_valid){
+        if(live&&s.prowler!=now.prowler)live=false;
+        set_prowler(now.prowler);
+    }else if(live)set_prowler(s.prowler);
     char json[4096];
     // (the Prowler's support moves as 10000 + their id, beside the items' ids)
-    int n = snprintf(json, sizeof json, "{\"live\":%s,\"maySelect\":%s,\"selected\":%u,\"result\":%u,\"arts\":%u,\"prowler\":%s,\"items\":[",live?"true":"false",s.may_select?"true":"false",s.prowler&&s.selected?10000u+s.selected:s.selected,s.result,bottom_hud_visible_arts(),s.prowler?"true":"false");
+    int n = snprintf(json, sizeof json, "{\"live\":%s,\"maySelect\":%s,\"selected\":%u,\"result\":%u,\"arts\":%u,\"prowler\":%s,\"items\":[",live?"true":"false",s.may_select?"true":"false",s.prowler&&s.selected?10000u+s.selected:s.selected,s.result,bottom_hud_visible_arts(),(now.mode_valid?now.prowler:s.prowler)?"true":"false");
     bool first = true;
-    if (s.prowler) for (unsigned k=1;k<=8;k++) if (s.moves[k] && s.moves[k] < 0xf0) {
+    if (live && s.prowler) for (unsigned k=1;k<=8;k++) if (s.moves[k] && s.moves[k] < 0xf0) {
         n += snprintf(json+n,sizeof json-n,"%s[%u,1]",first?"":",",10000u+s.moves[k]);first=false;
     }
-    if (!s.prowler)
+    if (live && !s.prowler)
     for (unsigned i=0;i<ITEMBAR_SLOTS;i++) if (s.ids[i] && s.quantities[i]) {
         n += snprintf(json+n,sizeof json-n,"%s[%u,%u]",first?"":",",s.ids[i],s.quantities[i]);first=false;
     }
     n += snprintf(json+n,sizeof json-n,"],\"mix\":%u,\"mixItem\":%u,\"mixCount\":%u",s.mix_result,s.mix_item,s.mix_count);
-    ItembarSnapshot now;
-    itembar_read_now(&now);
     if (!live) {  // (outside a quest: the pouch as it is now, for the picker)
         n += snprintf(json+n,sizeof json-n,",\"pouchNow\":[");
         bool f = true;
@@ -100,14 +114,14 @@ JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nati
             n += snprintf(json+n,sizeof json-n,"%s[%u,%u]",f?"":",",now.ids[i],now.quantities[i]);f=false;
         }
         n += snprintf(json+n,sizeof json-n,"]");
-        if (now.mode_valid) {  // (our mode and a Prowler's moves equipped, as they are now)
+    }
+    if (now.mode_valid) {  // current player, even while a previous mode bar is still live
             n += snprintf(json+n,sizeof json-n,",\"prowlerNow\":%s,\"movesNow\":[",now.prowler?"true":"false");
             bool g = true;
             for (unsigned k=1;k<=8;k++) if (now.moves[k] && now.moves[k] < 0xf0) { n += snprintf(json+n,sizeof json-n,"%s%u",g?"":",",10000u+now.moves[k]); g=false; }
             n += snprintf(json+n,sizeof json-n,"]");
             if (!now.prowler) n += snprintf(json+n,sizeof json-n,",\"artsNow\":[%u,%u,%u]",now.arts[0],now.arts[1],now.arts[2]);
         }
-    }
     if (!s.mix_known_valid && now.mix_known_valid) { memcpy(s.mix_known, now.mix_known, sizeof s.mix_known); s.mix_known_valid = true; }
     if (s.mix_known_valid) {  // (the recipes the game's own list shows, a bit by number: hex)
         n += snprintf(json+n,sizeof json-n,",\"known\":\"");
@@ -125,6 +139,10 @@ JNIEXPORT jboolean JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nat
 JNIEXPORT jboolean JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nativeMix(JNIEnv *env, jclass cls, jint recipe) {
     (void)env; (void)cls;
     return recipe >= 0 && recipe < 256 && itembar_mix((uint16_t)recipe);
+}
+JNIEXPORT void JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nativeGeometry(JNIEnv *env,jclass cls,jfloatArray bounds) {
+    (void)cls;if(!bounds||(*env)->GetArrayLength(env,bounds)!=9)return;
+    float r[9];(*env)->GetFloatArrayRegion(env,bounds,0,9,r);if((*env)->ExceptionCheck(env))return;bottom_hud_set_duo_geometry(r);
 }
 JNIEXPORT void JNICALL Java_io_github_morerokk_mhgurecomp_DexBattlePanel_nativeColumns(JNIEnv *env, jclass cls, jfloatArray x) {
     (void)cls;

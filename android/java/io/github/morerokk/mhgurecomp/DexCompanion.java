@@ -51,8 +51,9 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             if (!running) return;
             if (panel == null) attach();
             try {
-                if (panel != null) { panel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); panel.shop(MHGUActivity.nativeDexShop()); }
-                if (ovPanel != null) { ovPanel.quest(MHGUActivity.nativeDexQuest(), MHGUActivity.nativeDexTown()); ovPanel.shop(MHGUActivity.nativeDexShop()); }
+                long quest=MHGUActivity.nativeDexQuest();int town=MHGUActivity.nativeDexTown();boolean ready=MHGUActivity.nativeDexReady();
+                if (panel != null) { panel.quest(quest,town); panel.startup(ready); panel.shop(MHGUActivity.nativeDexShop()); }
+                if (ovPanel != null) { ovPanel.quest(quest,town); ovPanel.startup(ready); ovPanel.shop(MHGUActivity.nativeDexShop()); }
             } catch (UnsatisfiedLinkError ignored) { /* SDL loads libmain after onCreate. */ }
             handler.postDelayed(this, 750);
         }
@@ -142,6 +143,10 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         private final ArrayList<JSONObject> quests = new ArrayList<>();
         private final String[] categories = {"마을", "집회소", "마을 냥타", "집회소 냥타", "기타·이벤트"};
         private LinearLayout root, content, filters, left, right;
+        private LinearLayout tabsBar,waiting;
+        private TextView waitingTitle,waitingMessage;
+        private Button waitingRetry;
+        private final DexStartupState startupState=new DexStartupState();
         private final java.util.HashSet<Integer> openDone=new java.util.HashSet<>();
         private ScrollView scroll, rightScroll;
         private LinearLayout pane;
@@ -175,8 +180,8 @@ final class DexCompanion implements DisplayManager.DisplayListener {
                 try{final JSONObject snapshot=DexInventory.read(file);new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){
                     readingSave=false;if(!alive())return;saveSnapshot=snapshot;saveStamp=snapshot.optLong("saved");saveError=null;saveCleared.clear();
                     JSONArray bits=snapshot.optJSONArray("clearedIndices");if(bits!=null)for(int i=0;i<bits.length();i++)saveCleared.add(bits.optInt(i));
-                    if(builder!=null)builder.inventorySnapshot(snapshot);if(battle!=null)battle.inventorySnapshot(snapshot);if(section==1 || (section==0&&!pinned))render();
-                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if((section==1 || (section==0&&!pinned))&&alive())render();}});}
+                    if(builder!=null)builder.inventorySnapshot(snapshot);if(battle!=null)battle.inventorySnapshot(snapshot);if(waiting.getVisibility()==android.view.View.VISIBLE||section==1 || (section==0&&!pinned))render();
+                }});}catch(final Exception e){new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){readingSave=false;saveError="세이브를 읽지 못했어요: "+e.getMessage();if((startupState.waiting(saveSnapshot!=null)||section==1 || (section==0&&!pinned))&&alive())render();}});}
             }},"MHXXDex-progress-reader").start();
         }
         Panel(Context c, Display d) { super(c, d); }
@@ -204,12 +209,12 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             super.onCreate(state);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            root = column(); root.setBackgroundColor(bg); root.setPadding(dp(10),dp(8),dp(10),dp(8));
-            LinearLayout header = row(); TextView title = text("MHXX  도감",21,gold); title.setTypeface(null,Typeface.BOLD);
+            root = column(); root.setBackground(DexWindow.backdrop(density())); root.setPadding(dp(10),dp(8),dp(10),dp(8));
+            LinearLayout header = row(); TextView title = text("MHXX  도감",21,gold); title.setTypeface(null,Typeface.BOLD);title.setBackground(DexWindow.title(density()));title.setTextColor(0xff30271b);title.setPadding(dp(48),dp(6),dp(10),dp(6));
             header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             follow = button("자동 연동",new Runnable() { @Override public void run() {  pinned = !pinned; if (!pinned && live != 0) shown = live; render();  } }); header.addView(follow);
             root.addView(header);
-            LinearLayout tabs = row();
+            LinearLayout tabs = row();tabsBar=tabs;
             String[] labels={"현재", "전투", "찜"};
             final int[] destinations={0,5,4};
             for(int i=0;i<labels.length;i++){
@@ -229,6 +234,11 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             scroll=new ScrollView(getContext());scroll.addView(left);rightScroll=new ScrollView(getContext());rightScroll.addView(right);
             pane.addView(scroll,new LinearLayout.LayoutParams(0,-1,1));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,-1,1);rp.leftMargin=dp(10);pane.addView(rightScroll,rp);
             content=left; root.addView(pane,new LinearLayout.LayoutParams(-1,0,1));
+            waiting=column();waiting.setGravity(Gravity.CENTER);waiting.setPadding(dp(24),dp(20),dp(24),dp(20));
+            waitingTitle=text("게임 진입 대기",22,gold);waitingTitle.setTypeface(null,Typeface.BOLD);waitingTitle.setGravity(Gravity.CENTER);waiting.addView(waitingTitle);
+            waitingMessage=text("상단에서 세이브를 불러오면\n하단 도감이 자동으로 표시됩니다.",14,white);waitingMessage.setGravity(Gravity.CENTER);waiting.addView(waitingMessage);
+            waitingRetry=button("다시 확인",new Runnable(){public void run(){refreshSave(true);render();}});waitingRetry.setVisibility(android.view.View.GONE);waiting.addView(waitingRetry);
+            root.addView(waiting,new LinearLayout.LayoutParams(-1,0,1));
             setContentView(root);
             try {
                 int id=getContext().getResources().getIdentifier("dex_quests","raw",getContext().getPackageName());
@@ -443,12 +453,26 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             else if(json==null&&shopAuto&&section==4){shopAuto=false;section=0;render();}
             if(builder!=null)builder.shopContext(json);
         }
+        void startup(boolean ready){if(startupState.sample(ready))render();}
+        private boolean showStartup(){
+            boolean pending=startupState.waiting(saveSnapshot!=null);
+            waiting.setVisibility(pending?android.view.View.VISIBLE:android.view.View.GONE);
+            tabsBar.setVisibility(pending?android.view.View.GONE:android.view.View.VISIBLE);follow.setVisibility(pending?android.view.View.GONE:android.view.View.VISIBLE);
+            if(!pending)return false;
+            pane.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);
+            if(battle!=null){battle.releaseTouch();battle.setVisibility(android.view.View.GONE);}if(builder!=null)builder.setVisibility(android.view.View.GONE);
+            boolean failed=saveSnapshot==null&&!readingSave&&saveError!=null&&!saveError.equals("세이브를 불러오는 중이에요.");
+            waitingTitle.setText(failed?"세이브 확인 필요":saveSnapshot==null?"세이브 정보 확인 중":"게임 진입 대기");
+            waitingMessage.setText(failed?"세이브 정보를 읽지 못했어요.\n게임에서 불러온 뒤 다시 확인해 주세요.":startupState.entered()?"저장 정보를 정리하고 있어요.":"상단에서 세이브를 불러오면\n하단 도감이 자동으로 표시됩니다.");
+            waitingRetry.setVisibility(failed?android.view.View.VISIBLE:android.view.View.GONE);return true;
+        }
         private void render() {
             if(content==null)return;
+            if(showStartup())return;
             for(int i=0;i<navigation.size();i++){
                 boolean selected=(i==0&&section!=4&&section!=5)||(i==1&&section==5)||(i==2&&section==4);
-                Button nav=navigation.get(i);nav.setTextColor(selected?gold:white);
-                nav.setBackground(DexWindow.button(selected,density()));
+                Button nav=navigation.get(i);nav.setSelected(selected);nav.setTextColor(DexWindow.navigationText());
+                nav.setBackground(DexWindow.navigation(selected,i,density()));
             }
             follow.setText(pinned?"고정 해제":"자동 연동");
             root.getChildAt(0).setVisibility(android.view.View.VISIBLE);

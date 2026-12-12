@@ -28,6 +28,8 @@
 
 
 atomic_bool g_bottom_hud_on;
+static atomic_bool prowler_mode;
+bool bottom_hud_is_prowler(void){return atomic_load(&prowler_mode);}
 // (Duo: the map in the middle, the Hunter Arts down the right; the left column is the companion's own favourites)
 static const char panel_layout[] = "map1@1,0 arts2w@2,0";  // (the map in the middle, the Hunter Arts over the right two columns; the rest the companion's cards)
 extern volatile int g_hudtrace_active;  // (exec.c)
@@ -104,28 +106,44 @@ static void place_panels(const char *list) {
     LOG("[bottom-hud] %d panels from \"%s\"\n", nplaced, list);
 }
 
+static pthread_mutex_t duo_geometry_lock=PTHREAD_MUTEX_INITIALIZER;
+static bool duo_geometry_on;
+static float duo_geometry[9];
+void bottom_hud_set_duo_geometry(const float r[9]) {
+    for(int n=0;n<8;n++)if(!isfinite(r[n])||r[n]<0||r[n]>(n%2?238:320))return;
+    for(int n=0;n<8;n+=4)if(r[n+2]<=r[n]||r[n+3]<=r[n+1])return;
+    if(!isfinite(r[8])||r[8]<0||r[8]*2>=r[7]-r[5])return;
+    pthread_mutex_lock(&duo_geometry_lock);memcpy(duo_geometry,r,sizeof(duo_geometry));duo_geometry_on=true;pthread_mutex_unlock(&duo_geometry_lock);
+}
+static bool duo_rect(int p,float r[4]) {
+    int kind=placed[p].kind;if(kind!=K_MAP1&&kind!=K_ARTS2W)return false;
+    pthread_mutex_lock(&duo_geometry_lock);bool on=duo_geometry_on;
+    if(on)memcpy(r,duo_geometry+(kind==K_MAP1?0:4),4*sizeof(float));pthread_mutex_unlock(&duo_geometry_lock);return on;
+}
+static float duo_art_gap(int p){if(placed[p].kind!=K_ARTS2W)return 0;pthread_mutex_lock(&duo_geometry_lock);float gap=duo_geometry_on?duo_geometry[8]:0;pthread_mutex_unlock(&duo_geometry_lock);return gap;}
+static void panel_rect(int p,float r[4]) {
+    if(duo_rect(p,r))return;const Kind *k=&kinds[placed[p].kind];
+    r[0]=cell_x[placed[p].col];r[1]=cell_y[placed[p].row];r[2]=cell_x[placed[p].col+k->cols];r[3]=cell_y[placed[p].row+k->rows];
+}
 // A placed panel's part (sub 0..2), in 3DS bottom screen pixels.
 static void part_rect(int p, int sub, float r[4]) {
     const Kind *k = &kinds[placed[p].kind];
-    float x0 = cell_x[placed[p].col], x1 = cell_x[placed[p].col + k->cols], y0 = cell_y[placed[p].row], y1 = cell_y[placed[p].row + k->rows];
+    float bounds[4];panel_rect(p,bounds);
+    float x0=bounds[0],y0=bounds[1],x1=bounds[2],y1=bounds[3];
     if (k->nsrc == 3 && k->across) {
         float w = (x1 - x0) / 3.0f;
         x0 += w * (float)sub, x1 = x0 + w;
     } else if (k->nsrc == 3) {
-        float h = (y1 - y0) / 3.0f;
-        y0 += h * (float)sub, y1 = y0 + h;
+        float gap=duo_art_gap(p),h = (y1 - y0 - 2*gap) / 3.0f;
+        y0 += (h+gap) * (float)sub, y1 = y0 + h;
     }
     r[0] = x0, r[1] = y0, r[2] = x1, r[3] = y1;
 }
 
 // The framed boxes of a placed panel: one per part, as MHXX frames each Hunter Art on its own, else the whole panel.
 // Box i of the count returned, in 3DS bottom screen pixels.
-static int panel_boxes(int p) { return kinds[placed[p].kind].nsrc == 3 ? 3 : 1; }
-static void box_rect(int p, int i, float r[4]) {
-    const Kind *k = &kinds[placed[p].kind];
-    part_rect(p, i, r);
-    if (panel_boxes(p) == 1) r[2] = cell_x[placed[p].col + k->cols], r[3] = cell_y[placed[p].row + k->rows];
-}
+static int panel_boxes(int p) { return kinds[placed[p].kind].nsrc==3?3:1; }
+static void box_rect(int p,int i,float r[4]) { if(panel_boxes(p)==1)panel_rect(p,r);else part_rect(p,i,r); }
 
 // The 3DS picture on the panel: scale and top left (of the whole 320x240), from the upright size. What is fitted is the
 // panel grid with a 2-pixel border all round it (x 0..320, y 24..238: the boxes as drawn are 2..318 x 26..236), not the
@@ -152,10 +170,13 @@ static bool in_quest(float z, float x, float y) {
 }
 
 // A HUD piece's place on the bottom screen: placed panel * 3 + part, or -1 (it stays on the top screen only).
+static bool panel_enabled(int p){return !bottom_hud_is_prowler() || kinds[placed[p].kind].nsrc != 3;}
+
 int bottom_hud_group(float z, float x, float y) {
     if (nplaced < 0) place_panels(panel_layout);
     if (!in_quest(z, x, y)) return -1;
     for (int p = 0; p < nplaced; p++) {
+        if (!panel_enabled(p)) continue;
         const Kind *k = &kinds[placed[p].kind];
         for (int i = 0; i < k->nsrc; i++) {
             const Source *g = &k->src[i];
@@ -179,8 +200,16 @@ static BottomDraw draws[MAX_DRAWS];
 static int ndraws;
 static _Atomic uint64_t panel_frame[MAX_PLACED * 3];
 
+bool bottom_hud_set_prowler(bool prowler) {
+    if (atomic_exchange(&prowler_mode, prowler) == prowler) return false;
+    hunterarts_cancel();
+    // A late GPU copy or held finger from the previous mode must not reactivate a hunter art.
+    for (int p=0;p<nplaced;p++) if(kinds[placed[p].kind].nsrc==3)
+        for(int i=0;i<3;i++)atomic_store(&panel_frame[p*3+i],0);
+    return true;
+}
 unsigned bottom_hud_visible_arts(void) {
-    if (!g_bottom_hud_on || bottom_hud_stale()) return 0;
+    if (bottom_hud_is_prowler() || !g_bottom_hud_on || bottom_hud_stale()) return 0;
     unsigned mask = 0;
     int a = 0;  // (the Hunter Arts panel's place in the list)
     while (a < nplaced && kinds[placed[a].kind].nsrc != 3) a++;
@@ -192,6 +221,7 @@ unsigned bottom_hud_visible_arts(void) {
     return mask;
 }
 void bottom_hud_record(const BottomDraw *d) {
+    if(d->group<0 || d->group/3>=nplaced || !panel_enabled(d->group/3))return;
     if (ndraws < MAX_DRAWS) {
         draws[ndraws++] = *d;
         if (d->group >= 0 && d->group < MAX_PLACED * 3) atomic_store(&panel_frame[d->group], g_present_count);
@@ -372,8 +402,8 @@ typedef struct { float r, g, b; } Colour;
 static _Atomic int touched = -1;  // the panel part under the finger (panel * 3 + part), -1 none: drawn lit, as on MHXX
 static const Colour lit = RGB(0xf0c838);  // (a touched panel's frame: MHXX lights the panel under the finger)
 // (the game's own window colours, its combination list's: the companion's panels drawn alike, DexWindow.java)
-static const Colour screen_bg = RGB(0x120c07), art_frame = RGB(0xc9a44a), art_fill = RGB(0x2a1a0e),
-                    pad_frame = RGB(0xc9a44a), pad_fill = RGB(0x3a2414);
+static const Colour screen_bg = RGB(0x120c07), art_frame = RGB(0x8b6c32), art_fill = RGB(0x2a1a0e),
+                    pad_frame = RGB(0x8b6c32), pad_fill = RGB(0x3a2414);
 
 // [Dual Screen] Background: MHXX's dark grey under the panels, or black (an OLED panel's pixels off). With the wallpaper
 // the background is left transparent (alpha 0) and the panel thread puts the wallpaper there (second_display.c).
@@ -394,6 +424,7 @@ static void draw_panels(VkCommandBuffer cb) {
     // (the whole panel, not only the 3DS picture: a bottom screen that isn't 4:3 had black bars round it)
     fill_alpha(cb, 0, 0, (float)img_w, (float)img_h, background(), background_alpha());
     for (int p = 0; p < nplaced; p++) {
+        if (!panel_enabled(p)) continue;
         const Kind *k = &kinds[placed[p].kind];
         float r[4], x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         for (int i = 0; i < panel_boxes(p); i++) {
@@ -425,9 +456,9 @@ bool bottom_hud_covers(uint32_t u, uint32_t v, uint32_t w, uint32_t h) {
     Fit f = screen_fit(w, h);
     float x = ((float)u - f.ox) / f.sx, y = ((float)v - f.oy) / f.sy;
     for (int p = 0; p < nplaced; p++) {
-        const Kind *k = &kinds[placed[p].kind];
-        if (x >= cell_x[placed[p].col] && x < cell_x[placed[p].col + k->cols] && y >= cell_y[placed[p].row] &&
-            y < cell_y[placed[p].row + k->rows])
+        if (!panel_enabled(p)) continue;
+        float r[4];panel_rect(p,r);
+        if(x>=r[0]&&x<r[2]&&y>=r[1]&&y<r[3])
             return true;
     }
     return false;
@@ -452,6 +483,7 @@ void bottom_hud_empty_picture(uint32_t *px, uint32_t w, uint32_t h, bool panels)
     cpu_fill_alpha(px, w, h, 0, 0, (float)w, (float)h, background(), a);  // (the whole panel, as draw_panels)
     if (!panels) return;  // (out of a quest: the background alone, so it shows the bottom screen is on)
     for (int p = 0; p < nplaced; p++) {
+        if (!panel_enabled(p)) continue;
         const Kind *k = &kinds[placed[p].kind];
         for (int i = 0; i < panel_boxes(p); i++) {
             float r[4];
@@ -460,6 +492,17 @@ void bottom_hud_empty_picture(uint32_t *px, uint32_t w, uint32_t h, bool panels)
             cpu_fill(px, w, h, x0, y0, x1, y1, k->dark ? art_frame : pad_frame);
             cpu_fill(px, w, h, x0 + b, y0 + b, x1 - b, y1 - b, k->dark ? art_fill : pad_fill);
         }
+    }
+}
+
+// Strip hunter art pixels from an already completed readback on the display thread too.
+// GPU work queued before a mode switch can finish afterwards; the map is deliberately retained.
+void bottom_hud_apply_mode(uint32_t *px, uint32_t w, uint32_t h) {
+    if(!bottom_hud_is_prowler())return;
+    Fit f=screen_fit(w,h);
+    for(int p=0;p<nplaced;p++)if(kinds[placed[p].kind].nsrc==3){
+        float r[4];panel_rect(p,r);float x0=r[0],y0=r[1],x1=r[2],y1=r[3];
+        cpu_fill(px,w,h,f.ox+x0*f.sx,f.oy+y0*f.sy,f.ox+x1*f.sx,f.oy+y1*f.sy,background());
     }
 }
 
@@ -502,6 +545,7 @@ static bool art_layout(const BottomDraw *d, int sub, float r[4], Source *src) {
 }
 
 static void replay(VkCommandBuffer cb, const BottomDraw *d) {
+    if (!panel_enabled(d->group / 3)) return;
     int p = d->group / 3, sub = d->group % 3;
     const Source *g = &kinds[placed[p].kind].src[sub];
     static const Source map_frame = {105.0f, 1030.0f, 130.0f, 1200.0f, 315.0f};
@@ -626,11 +670,17 @@ void bottom_hud_touch(bool down, uint32_t u, uint32_t v) {
         Fit f = screen_fit(atomic_load(&want_w), atomic_load(&want_h));
         float x = ((float)u - f.ox) / f.sx, y = ((float)v - f.oy) / f.sy;  // (3DS bottom screen pixels)
         for (int p = 0; p < nplaced; p++) {
+            if (!panel_enabled(p)) continue;
             const Kind *k = &kinds[placed[p].kind];
-            float x0 = cell_x[placed[p].col], x1 = cell_x[placed[p].col + k->cols], y0 = cell_y[placed[p].row], y1 = cell_y[placed[p].row + k->rows];
+            float bounds[4];panel_rect(p,bounds);
+    float x0=bounds[0],y0=bounds[1],x1=bounds[2],y1=bounds[3];
             if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
             float fx = (x - x0) / (x1 - x0), fy = (y - y0) / (y1 - y0);
             int part = k->nsrc == 3 ? (int)((k->across ? fx : fy) * 3.0f) : 0;
+            if(k->nsrc==3&&duo_art_gap(p)>0){
+                part=-1;for(int i=0;i<3;i++){float r[4];part_rect(p,i,r);if(x>=r[0]&&x<r[2]&&y>=r[1]&&y<r[3]){part=i;break;}}
+                if(part<0)continue; // Gaps between separate art cards are not buttons.
+            }
             int group = p * 3 + (part > 2 ? 2 : part);
             // A map alone must not make empty/unavailable Hunter Art slots actionable (e.g. Prowler).
             uint64_t seen = atomic_load(&panel_frame[group]);

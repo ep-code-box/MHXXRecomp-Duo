@@ -1,0 +1,12 @@
+--- a/src/audio/aaudio/SDL_aaudio.c
++++ b/src/audio/aaudio/SDL_aaudio.c
+@@ -524,6 +524,9 @@
+             if (res != AAUDIO_OK) {
+                 LOGI("SDL Failed AAudioStream_requestStart %d", res);
+                 SDL_SetError("%s : %s", SDL_FUNCTION, ctx.AAudio_convertResultToText(res));
++                // Route a failed foreground restart through the existing device-thread recovery.
++                // Without the flag and semaphore wake, WaitDevice can wait forever on a stopped stream.
++                AAUDIO_errorCallback(hidden->stream, device, res);
+             }
+         }
+     }

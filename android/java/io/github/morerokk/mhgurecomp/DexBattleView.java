@@ -13,6 +13,13 @@ final class DexBattleView extends SurfaceView implements SurfaceHolder.Callback 
     private static native void nativeSurface(Surface surface);
     private static native void nativeTouch(boolean down, float x, float y);
     private static native void nativeCancel();
+    private static native void nativeProwler(boolean prowler);
+    private Boolean prowlerMode;
+    void setProwler(boolean value){
+        if(prowlerMode!=null&&prowlerMode==value)return;
+        releaseTouch();
+        try{nativeProwler(value);prowlerMode=value;}catch(UnsatisfiedLinkError ignored){}
+    }
     DexBattleView(Context context) {
         super(context);
         setFocusable(false);

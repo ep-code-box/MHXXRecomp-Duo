@@ -7,6 +7,8 @@
 
 ## 레트로이드 포켓 듀오 포크에서 바뀐 것
 
+최신 소스: **[0.11.1-duo.133](https://github.com/ep-code-box/MHXXRecomp-Duo/releases/tag/0.11.1-duo.133)** · [변경 내용](docs/changelog/duo.md#2026-12-12--duo133-하단-패널-정리와-슬립-복귀-오디오-복구)
+
 👉 **[듀오 사용 설명서 (화면 사진)](docs/DUO_GUIDE.md)**
 
 <img src="docs/images/duo/guide-quest.jpg" width="560" alt="듀오의 두 화면: 위는 게임, 아래는 퀘스트 지도와 정보">

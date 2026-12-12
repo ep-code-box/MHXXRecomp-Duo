@@ -109,6 +109,7 @@ SDL3_VER      := 3.4.18
 SDL3_SHA256   := 9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 SDL3_TAR      := third_party/sdl3/SDL3-$(SDL3_VER).tar.gz
 SDL3_DIR      := $(O)/sdl3-$(SDL3_VER)
+SDL3_PATCHES  := third_party/sdl3/patches/aaudio-resume-recovery.patch
 SDL3_CONF     := -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
 # (what a player's desktop needs: the configure must find these, or SDL would quietly build without them)
 SDL3_NEED     := X11 WAYLAND WAYLAND_LIBDECOR PIPEWIRE PULSEAUDIO ALSA HIDAPI LIBUDEV DBUS
@@ -463,9 +464,10 @@ $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 $(FFMPEG_LIBS): $(FFMPEG_DIR)/.built ;
 
 # the bundled SDL3: configure (checking that it found SDL3_NEED), build, install into $(SDL3_DIR)
-$(SDL3_DIR)/.built: $(SDL3_TAR)
+$(SDL3_DIR)/.built: $(SDL3_TAR) $(SDL3_PATCHES)
 	rm -rf $(SDL3_DIR) && mkdir -p $(SDL3_DIR)/src
 	tar -xzf $< -C $(SDL3_DIR)/src --strip-components=1
+	@for p in $(SDL3_PATCHES); do patch -d $(SDL3_DIR)/src -p1 < $$p || exit 1; done
 	$(call CMAKE_BUILD,$(SDL3_DIR),-DCMAKE_INSTALL_PREFIX="$(abspath $(SDL3_DIR))" $(SDL3_CONF),--target install)
 	@cd $(SDL3_DIR) && for n in $(SDL3_NEED); do grep -Eq "^-- +SDL_$${n} +\(Wanted: ON\): ON$$" configure.log || \
 	    { echo "sdl3: SDL $(SDL3_VER) was configured without SDL_$$n: install its development files (README.md, Linux)"; exit 1; }; done

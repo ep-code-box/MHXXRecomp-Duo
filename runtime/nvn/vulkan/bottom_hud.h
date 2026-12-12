@@ -51,6 +51,7 @@ bool bottom_hud_flush(VkCommandBuffer cb, VkRenderPass rp, const VkFormat *color
 // resize): the game makes its images at its next flush, and again whenever it changes. A picture of the last size can
 // still come from bottom_hud_take for a frame or two after.
 void bottom_hud_set_size(uint32_t w, uint32_t h);
+void bottom_hud_set_duo_geometry(const float rectangles[9]);
 void bottom_hud_set_columns(const float x[5]);  // the grid's column edges (3DS pixels), the companion's (Duo)
 // Panel thread: is upright pixel u, v of a w x h picture on a placed panel (the rest shows the wallpaper)?
 bool bottom_hud_covers(uint32_t u, uint32_t v, uint32_t w, uint32_t h);
@@ -71,4 +72,11 @@ void bottom_hud_touch_input(uint64_t *buttons, int32_t *rx, int32_t *ry);
 void bottom_hud_clear_input(void);
 void bottom_hud_press(int button);  // a favourite action: that button held a few polls (hle/input.h BTN_*)
 unsigned bottom_hud_visible_arts(void);
+#endif
+
+#ifdef MHGU_DUAL_SCREEN
+// Hide only hunter art panels in Prowler mode, retaining the map and other HUD panels.
+bool bottom_hud_set_prowler(bool prowler);
+bool bottom_hud_is_prowler(void);
+void bottom_hud_apply_mode(uint32_t *px, uint32_t w, uint32_t h);
 #endif

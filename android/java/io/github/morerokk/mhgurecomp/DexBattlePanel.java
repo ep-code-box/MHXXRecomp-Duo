@@ -38,6 +38,7 @@ final class DexBattlePanel extends LinearLayout {
     // Favourite actions, stored as -n: the buttons the game's own tips give for them (MHXX JP 1.5.1, default controls)
     static final String[] ACTIONS={"","킥","웅크리기","카메라 뒤로","채팅"};
     private DexWeaknessView weakness;
+    private View mapRim;
     // the quest's whole hunting ground with its areas (①start ②roaming ③rest, as the quest page's map) over the map's
     // place, opened and closed by a small tab at its corner - a touch on the map itself still switches the game's map
     private android.widget.FrameLayout stageBox;
@@ -51,11 +52,11 @@ final class DexBattlePanel extends LinearLayout {
     private final SharedPreferences prefs;
     // the places: 0-2 the left's first column top to bottom, 3-4 the lower right, 5-6 and 10-11 a Prowler's where the
     // Hunter Arts are (2x2), 7-9 the left's second column (kept so: favourites saved before keep their places)
-    private final int[] favorites = new int[12];
-    private final DexItemButton[] buttons = new DexItemButton[12];
-    private static boolean prowlerOnly(int slot){return slot==5||slot==6||slot==10||slot==11;}
-    private static native void nativeColumns(float[] x);
-    private final float[] columns = new float[5];
+    private final int[] favorites = new int[DexBattleLayout.SLOTS];
+    private final DexItemButton[] buttons = new DexItemButton[DexBattleLayout.SLOTS];
+    private static boolean prowlerOnly(int slot){return DexBattleLayout.prowlerOnly(slot);}
+    private static native void nativeGeometry(float[] bounds);
+    private final float[] nativeBounds = new float[9];
     private final TextView[] artLabels = new TextView[3];
     private boolean hunting,prowler;
     private int artMask;
@@ -86,17 +87,10 @@ final class DexBattlePanel extends LinearLayout {
         android.graphics.drawable.StateListDrawable st=new android.graphics.drawable.StateListDrawable();
         st.addState(new int[]{android.R.attr.state_pressed},gameWindow(0xff7a5a1c));st.addState(new int[]{},gameWindow(0xff3a2414));b.setBackground(st);return b;}
     private android.graphics.drawable.Drawable gameWindow(int fill){
-        GradientDrawable rim=new GradientDrawable();rim.setColor(0xff1b120a);
-        GradientDrawable body=new GradientDrawable();body.setColor(fill);body.setStroke(Math.max(1,dp(1.2f)),0xffc9a44a);
-        android.graphics.drawable.Drawable[] parts=new android.graphics.drawable.Drawable[6];parts[0]=rim;parts[1]=body;
-        for(int k=0;k<4;k++){GradientDrawable stud=new GradientDrawable();stud.setColor(0xffc9a44a);parts[2+k]=stud;}
-        android.graphics.drawable.LayerDrawable l=new android.graphics.drawable.LayerDrawable(parts);
-        int in=dp(2),sz=dp(5);l.setLayerInset(1,in,in,in,in);
-        for(int k=0;k<4;k++){l.setLayerSize(2+k,sz,sz);l.setLayerGravity(2+k,(k%2==0?Gravity.LEFT:Gravity.RIGHT)|(k<2?Gravity.TOP:Gravity.BOTTOM));l.setLayerInset(2+k,dp(0.5f),dp(0.5f),dp(0.5f),dp(0.5f));}
-        return l;}
+        return DexWindow.drawable(fill==0xff7a5a1c?DexWindow.LIT:DexWindow.BUTTON,getResources().getDisplayMetrics().density); }
     // a section's heading in the picker, as the game's: gold text on a dark red band
     private TextView heading(String text){TextView t=label(text,13,0xfff0c668);t.setTypeface(null,Typeface.BOLD);t.setPadding(dp(10),dp(5),dp(10),dp(5));
-        GradientDrawable d=new GradientDrawable();d.setColor(0xff5a2418);d.setStroke(Math.max(1,dp(1)),0xffc9a44a);t.setBackground(d);return t;}
+        t.setBackground(DexWindow.band(getResources().getDisplayMetrics().density));return t;}
     // the 3DS touch screen's look: tabs teal with a light rim, panels on a wooden board
     private GradientDrawable tab(){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff4f9aa6,0xff21606b});d.setCornerRadius(dp(3));d.setStroke(dp(1),0xffbfe6ea);return d;}
     private GradientDrawable board(){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xffc49a5e,0xffa77a42});d.setCornerRadius(dp(4));d.setStroke(dp(2),0xff6e4c26);return d;}
@@ -121,27 +115,20 @@ final class DexBattlePanel extends LinearLayout {
         leftBody=new FrameLayout(context){
             @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
                 int w=r-l,h=b-t;
-                // the grid (3DS pixels, x 0..320 and y 24..238 over the panel): a favourite an icon wide (40), the left
-                // two of them, the right two (the Hunter Arts over two rows, two favourites below), the middle the rest -
-                // the map, the horn and the weakness all as wide; the runtime's panels (the map x1..x2, the Hunter Arts
-                // x2..x4) told the same columns
-                float ux=w/320f,uy=h/214f,sx=40f;
-                float[] x={2f,2f+2*sx,319f-2*sx,319f-sx,319f};
-                if(x[1]<x[2]&&!java.util.Arrays.equals(x,columns)){System.arraycopy(x,0,columns,0,5);try{nativeColumns(x);}catch(UnsatisfiedLinkError ignored){}}
+                if(w<=0||h<=0)return;
+                DexBattleLayout layout=new DexBattleLayout(w,h,getResources().getDisplayMetrics().density);
+                float[] bounds=new float[4],map=new float[4],art=new float[4],weak=new float[4],packed=new float[9];
+                layout.mapBounds(map);layout.artBounds(art);layout.weaknessBounds(weak);
+                for(int k=0;k<4;k++){boolean horizontal=k%2==0;packed[k]=horizontal?map[k]*320f/w:24f+map[k]*214f/h;packed[4+k]=horizontal?art[k]*320f/w:24f+art[k]*214f/h;}
+                packed[8]=layout.gap*214f/h;
+                if(!java.util.Arrays.equals(packed,nativeBounds))try{nativeGeometry(packed);System.arraycopy(packed,0,nativeBounds,0,9);}catch(UnsatisfiedLinkError ignored){}
                 for(int i=0;i<getChildCount();i++){View c=getChildAt(i);
-                    if(c==picker){c.layout(0,0,w,h);continue;}
-                    if(c==arts){c.layout(0,0,w,h);continue;}
-                    if(c==horn){place(c,x[1],26f,x[2],168f,ux,uy);continue;}  // (the horn's songs: over the map, the weakness still under it)
-                    if(c==moves){place(c,x[2],26f,x[4],168f,ux,uy);continue;}  // (a Prowler's moves where the Hunter Arts are)
-                    if(c==weakness){place(c,x[1],168f,x[2],237f,ux,uy);continue;}
-                    if(c==artsNow){place(c,x[2],26f,x[4],168f,ux,uy);continue;}
-                    if(c==stageBox){place(c,x[1],26f,x[2],168f,ux,uy);continue;}
-                    if(c==stageTab){int tr=(int)(x[2]*ux)-dp(7),tt=(int)((168f-24f)*uy)+dp(7);c.layout(tr-c.getMeasuredWidth(),tt,tr,tt+c.getMeasuredHeight());continue;}  // (the weakness window's top right corner, just under the map: the horn's rows are not covered)
-                    int slot=-1;for(int k=0;k<buttons.length;k++)if(c==buttons[k])slot=k;
-                    if(slot<0)continue;
-                    if(slot<3||slot>=7){int row=slot<3?slot:slot-7;float lx=slot<3?x[0]:x[0]+sx;place(c,lx,26f+71f*row,lx+sx,row==2?237f:97f+71f*row,ux,uy);}
-                    else if(slot<5)place(c,x[slot-1],168f,x[slot],237f,ux,uy);
-                    else{int k=slot<7?slot-5:slot-8;place(c,x[2+k%2],26f+71f*(k/2),x[3+k%2],97f+71f*(k/2),ux,uy);}  // (a Prowler: four more where the Hunter Arts are)
+                    if(c==picker||c==arts){c.layout(0,0,w,h);continue;}
+                    if(c==mapRim||c==horn||c==stageBox){placePixels(c,map);continue;}
+                    if(c==moves||c==artsNow){placePixels(c,art);continue;}
+                    if(c==weakness){placePixels(c,weak);continue;}
+                    if(c==stageTab){int tr=Math.round(weak[2])-dp(6),tt=Math.round(weak[1])+dp(3);c.layout(tr-c.getMeasuredWidth(),tt,tr,tt+c.getMeasuredHeight());continue;}
+                    for(int k=0;k<buttons.length;k++)if(c==buttons[k]){layout.slotBounds(k,bounds);placePixels(c,bounds);break;}
                 }
             }
             @Override protected void onMeasure(int ws,int hs){
@@ -153,6 +140,12 @@ final class DexBattlePanel extends LinearLayout {
         };
         addView(leftBody,new LayoutParams(-1,-1));
         arts=new DexBattleView(context);leftBody.addView(arts);
+        mapRim=new View(context) {
+            final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.RectF r=new android.graphics.RectF();
+            @Override protected void onDraw(android.graphics.Canvas c) { DexWindow.frame(c,p,r,0,0,getWidth(),getHeight(),getResources().getDisplayMetrics().density); }
+        };
+        mapRim.setClickable(false);mapRim.setFocusable(false);mapRim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);DexWindow.watch(mapRim);leftBody.addView(mapRim);
         for(int i=0;i<buttons.length;i++){
             final int slot=i;DexItemButton b=new DexItemButton(context);buttons[slot]=b;leftBody.addView(b);
             b.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(favorites[slot]==0)choose(slot);else select(slot);}});
@@ -174,13 +167,13 @@ final class DexBattlePanel extends LinearLayout {
         grid=new LinearLayout(context);canvas=new LinearLayout(context);
         hint=label("",10,0xff2b1e10);  // (not shown: the panels say what they can)
         paint();loadCachedNames();loadNames(0);
-        DexProwlerMoves.load(context,new Runnable(){public void run(){ui.post(new Runnable(){public void run(){for(DexItemButton b:buttons)if(b!=null)b.item(0,"",-1,false,false);paint();}});}});
-        DexMixRecipes.load(new Runnable(){public void run(){ui.post(new Runnable(){public void run(){for(DexItemButton b:buttons)if(b!=null)b.item(0,"",-1,false,false);paint();}});}});
+        DexProwlerMoves.load(context,new Runnable(){public void run(){ui.post(new Runnable(){public void run(){for(DexItemButton b:buttons)if(b!=null)b.resetBinding();paint();}});}});
+        DexMixRecipes.load(new Runnable(){public void run(){ui.post(new Runnable(){public void run(){for(DexItemButton b:buttons)if(b!=null)b.resetBinding();paint();}});}});
     }
     // a child over the grid's x0..x1, y0..y1 (3DS pixels), a little in from its edges
     // (measured again at its own size first: what it holds - the ground map in its window - fits the cell, not the panel)
-    private void place(View c,float x0,float y0,float x1,float y1,float ux,float uy){int l=(int)(x0*ux)+dp(2),t=(int)((y0-24f)*uy)+dp(2),r=(int)(x1*ux)-dp(2),b=(int)((y1-24f)*uy)-dp(2);
-        c.measure(MeasureSpec.makeMeasureSpec(Math.max(0,r-l),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,b-t),MeasureSpec.EXACTLY));c.layout(l,t,r,b);}
+    private void placePixels(View c,float[] b){int l=Math.round(b[0]),t=Math.round(b[1]),r=Math.round(b[2]),bottom=Math.round(b[3]);
+        c.measure(MeasureSpec.makeMeasureSpec(Math.max(0,r-l),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.max(0,bottom-t),MeasureSpec.EXACTLY));c.layout(l,t,r,bottom);}
     // The favourites, a hunter's and a Prowler's each their own (prefs "items" / "items_prowler"), and three presets
     // of each to save and load (favKey()+"_preset"+n).
     private static boolean[] usable;  // (table\itemData +12: the item can be used from the pouch)
@@ -194,21 +187,18 @@ final class DexBattlePanel extends LinearLayout {
     private void loadFavorites(String json){
         try{JSONArray a=new JSONArray(json);for(int i=0;i<favorites.length;i++){int id=a.optInt(i);favorites[i]=(id>0&&id<=4095)||DexProwlerMoves.is(id)||DexMixRecipes.is(id)||DexGestures.is(id)||(id<0&&-id<ACTIONS.length)?id:0;}}catch(Exception ignored){}
     }
-    // Hunter <-> Prowler: the tiles turn over one after another (a card flipped on its edge) to the other's, the
-    // Prowler's four over the Hunter Arts rising in after them, the arts fading - rather than the one replacing the other.
+    // Commit the mode atomically from the UI's perspective; only the new favourite tiles animate in.
     private void switchMode(final boolean pr){
+        if(pr==prowler)return;
         saveFavorites();
-        final View[] tiles=buttons;
-        for(int i=0;i<tiles.length;i++){final View b=tiles[i];if(b==null||b.getVisibility()!=VISIBLE)continue;b.animate().cancel();
-            b.animate().scaleX(0f).alpha(.6f).setStartDelay(i*25L).setDuration(110).start();}
-        if(arts!=null){arts.animate().cancel();arts.animate().alpha(0f).setDuration(140).start();}
-        ui.postDelayed(new Runnable(){public void run(){
-            prowler=pr;loadFavorites(prefs.getString(favKey(),"[]"));paint();requestLayout();
-            for(int i=0;i<tiles.length;i++){View b=tiles[i];if(b==null)continue;b.animate().cancel();
-                if(prowlerOnly(i)){b.setScaleX(.6f);b.setScaleY(.6f);b.setAlpha(0f);b.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(60+(i<7?i-5:i-8)*45L).setDuration(180).setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start();}
-                else{b.setScaleX(0f);b.animate().scaleX(1f).alpha(1f).setStartDelay(i*25L).setDuration(130).start();}}
-            if(arts!=null)arts.animate().alpha(1f).setDuration(200).start();
-        }},110+25L*5);
+        releaseTouch();
+        // Commit the mode before any animation or asynchronous name callback can show hunter overlays.
+        prowler=pr;artMask=0;artIds=new int[0];
+        arts.setProwler(pr);arts.animate().cancel();arts.setAlpha(1f);
+        artsNow.set(new String[0]);artsNow.setVisibility(GONE);
+        loadFavorites(prefs.getString(favKey(),"[]"));paint();requestLayout();
+        // Every visible card follows the same reveal path, including unchanged favourites and appended slots.
+        for(DexItemButton b:buttons)if(b!=null){if(b.getVisibility()==VISIBLE)b.reveal();else b.resetReveal();}
     }
     void hunting(boolean value){hunting=value;if(!value&&stageBox!=null&&stageBox.getVisibility()==VISIBLE){stageBox.setVisibility(GONE);paintTab();}paint();}
     void weakness(String text){if(weakness!=null)weakness.set(text);}
@@ -269,10 +259,14 @@ final class DexBattlePanel extends LinearLayout {
         if(artsNow==null)return;
         String[] n=new String[artNames==null?0:artIds.length];
         for(int i=0;i<n.length;i++)n[i]=4*artIds[i]<artNames.length?artNames[4*artIds[i]]:"";
-        artsNow.set(n);int v=!live&&!prowler&&artsNow.any()?VISIBLE:GONE;if(artsNow.getVisibility()!=v)artsNow.setVisibility(v);
+        artsNow.set(n);int v=!live&&!prowler?VISIBLE:GONE;if(artsNow.getVisibility()!=v)artsNow.setVisibility(v);
     }
     private void refresh(){
-        try{JSONObject s=new JSONObject(nativeItems());live=s.optBoolean("live");maySelect=s.optBoolean("maySelect");artMask=s.optInt("arts");selected=s.optInt("selected");pouch.clear();
+        try{JSONObject s=new JSONObject(nativeItems());live=s.optBoolean("live");
+            boolean currentProwler=s.has("prowlerNow")?s.optBoolean("prowlerNow"):s.optBoolean("prowler");
+            if((live||s.has("prowlerNow"))&&currentProwler!=prowler)switchMode(currentProwler);
+            arts.setProwler(prowler);
+            maySelect=s.optBoolean("maySelect");artMask=s.optInt("arts");selected=s.optInt("selected");pouch.clear();
             JSONArray a=s.optJSONArray("items");ArrayList<Integer> order=new ArrayList<>();
             if(a!=null)for(int i=0;i<a.length();i++){JSONArray x=a.getJSONArray(i);int id=x.optInt(0);if(!pouch.containsKey(id))order.add(id);pouch.put(id,pouch.getOrDefault(id,0)+x.optInt(1));}
             JSONArray pn=s.optJSONArray("pouchNow");if(pn!=null){nowPouch.clear();for(int i=0;i<pn.length();i++){JSONArray x=pn.getJSONArray(i);nowPouch.put(x.optInt(0),nowPouch.getOrDefault(x.optInt(0),0)+x.optInt(1));}}
@@ -283,9 +277,7 @@ final class DexBattlePanel extends LinearLayout {
              moves.update(m,p?selected:0);if(moves.getVisibility()!=GONE)moves.setVisibility(GONE);}  // (a Prowler: favourites where the Arts are)
             boolean pr=s.optBoolean("prowler");
             if(!live&&s.has("prowlerNow")){pr=s.optBoolean("prowlerNow");  // (outside a quest: the mode as the game has it now)
-                if(pr!=prowler)switchMode(pr);
                 JSONArray mv=s.optJSONArray("movesNow");if(pr&&mv!=null&&mv.length()>0&&!mv.toString().equals(prefs.getString("moves","")))prefs.edit().putString("moves",mv.toString()).apply();}
-            if(live&&pr!=prowler)switchMode(pr);
             {JSONArray an=live||prowler?null:s.optJSONArray("artsNow");ArrayList<Integer> ids=new ArrayList<>();
              if(an!=null)for(int i=0;i<an.length();i++){int id=an.optInt(i);if(id>0)ids.add(id);}
              artIds=new int[ids.size()];for(int i=0;i<artIds.length;i++)artIds[i]=ids.get(i);

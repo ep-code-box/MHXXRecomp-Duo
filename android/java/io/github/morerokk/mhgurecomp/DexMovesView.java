@@ -46,7 +46,7 @@ final class DexMovesView extends View {
     }
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight(), pad = w * .03f;
-        DexWindow.draw(c, fill, r, 0, 0, w, h, 0xff2a1a0e, getResources().getDisplayMetrics().density);
+        DexWindow.draw(c, fill, r, 0, 0, w, h, DexWindow.PANEL, getResources().getDisplayMetrics().density);
         if (moves.length == 0) {
             text.setColor(0xffe6d8b0); text.setTextSize(w * .09f); text.setTextAlign(Paint.Align.CENTER);
             c.drawText("서포트 행동", w / 2, h / 2, text); return;
@@ -57,7 +57,7 @@ final class DexMovesView extends View {
             float x0 = pad + (i % 2) * cw, y0 = pad + (i / 2) * ch;
             r.set(x0 + 2, y0 + 2, x0 + cw - 2, y0 + ch - 2);
             boolean on = moves[i] == selected;
-            fill.setStyle(Paint.Style.FILL); fill.setColor(on ? 0xffb08a1e : 0xff3a2414); c.drawRoundRect(r, pad, pad, fill);
+            fill.setStyle(Paint.Style.FILL); fill.setColor(on ? 0xffb08a1e : DexWindow.BUTTON); c.drawRoundRect(r, pad, pad, fill);
             fill.setStyle(Paint.Style.STROKE); fill.setStrokeWidth(1f); fill.setColor(on ? 0xfff8d058 : 0x80c9a44a); c.drawRoundRect(r, pad, pad, fill); fill.setStyle(Paint.Style.FILL);
             float icon = Math.min(cw * .62f, ch * .62f), ix = x0 + (cw - icon) / 2, iy = y0 + ch * .06f;
             Bitmap b = DexGameIcons.shape(DexProwlerMoves.shape(moves[i]));

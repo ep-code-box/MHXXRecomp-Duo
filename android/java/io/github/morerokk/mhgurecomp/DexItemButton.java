@@ -28,10 +28,20 @@ final class DexItemButton extends View {
     private String name="";
     private boolean selected,available;
     private Bitmap icon;
+    private boolean bindingReady;
     private boolean gameIcon;  // (the icon is the game's own, from its atlas)
     private float dp(float n){return n*getResources().getDisplayMetrics().density;}
     private float sp(float n){return n*getResources().getDisplayMetrics().scaledDensity;}
-    DexItemButton(Context context){super(context);setFocusable(false);setClickable(true);setLongClickable(true);setBackgroundColor(0x00000000);}
+    DexItemButton(Context context){super(context);setFocusable(false);setClickable(true);setLongClickable(true);setBackgroundColor(0x00000000);DexWindow.watch(this);}
+    void resetBinding(){id=-1;gameIcon=false;bindingReady=false;}
+    void resetReveal(){animate().cancel();setScaleX(1f);setScaleY(1f);setAlpha(1f);}
+    void reveal(){
+        resetReveal();if(!isShown()||getWidth()<=0)return;
+        setScaleX(.93f);setScaleY(.93f);setAlpha(.65f);
+        animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(0).setDuration(160).start();
+    }
+    @Override protected void onDetachedFromWindow(){resetReveal();super.onDetachedFromWindow();}
+    @Override protected void onVisibilityChanged(View changed,int visibility){super.onVisibilityChanged(changed,visibility);if(visibility!=VISIBLE)resetReveal();}
     private static synchronized JSONObject icons(Context c){
         if(itemIcons!=null)return itemIcons;
         try(InputStream in=c.getResources().openRawResource(c.getResources().getIdentifier("dex_item_icons","raw",c.getPackageName()));ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -40,6 +50,7 @@ final class DexItemButton extends View {
         return itemIcons;
     }
     void item(int newId,String newName,int newCount,boolean active,boolean ready){
+        boolean changed=id!=newId,animateChange=bindingReady&&changed;
         boolean late=newId!=0&&newId>0&&!gameIcon&&DexGameIcons.ready();  // (the game's icons came after)
         if(id==newId&&name.equals(newName)&&count==newCount&&selected==active&&available==ready&&!late)return;
         if(id!=newId||late){
@@ -55,6 +66,8 @@ final class DexItemButton extends View {
                 icon=bitmaps.get(resource);if(icon==null){int r=getResources().getIdentifier(resource,"drawable",getContext().getPackageName());if(r!=0){BitmapFactory.Options o=new BitmapFactory.Options();o.inScaled=false;icon=BitmapFactory.decodeResource(getResources(),r,o);if(icon!=null)bitmaps.put(resource,icon);}}}
         }
         name=newName;count=newCount;selected=active;available=ready;
+        bindingReady=true;
+        if(animateChange)reveal();
         setContentDescription(id==0?"아이템 등록":(DexMixRecipes.is(id)?"조합 ":"")+name+(count<0?"":" "+count+"개")+(selected?" 선택됨":""));invalidate();
     }
     // a support move whose shape no item has: a paw print (until the game's own icon sheet is mapped)
@@ -86,16 +99,16 @@ final class DexItemButton extends View {
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);float w=getWidth(),h=getHeight(),r=dp(2);
         paint.setStyle(Paint.Style.FILL);
-        DexWindow.draw(canvas,paint,rect,0,0,w,h,available||id==0?0xff3a2414:0xff2a1c12,getResources().getDisplayMetrics().density);  // a window of the game's
-        if(selected){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2.5f));paint.setColor(0xfff8d058);rect.set(dp(1.5f),dp(1.5f),w-dp(1.5f),h-dp(1.5f));canvas.drawRect(rect,paint);paint.setStyle(Paint.Style.FILL);}  // (the item in hand: a bright gold frame, as the game marks it)
+        DexWindow.draw(canvas,paint,rect,0,0,w,h,selected?DexWindow.LIT:(available||id==0?DexWindow.BUTTON:DexWindow.PANEL),getResources().getDisplayMetrics().density);  // a window of the game's
+
         float k=Math.max(1f,Math.min(w/dp(52),h/dp(56))),ribbon=dp(13)*k,tile=Math.max(dp(18),Math.min(w-dp(14),h-ribbon-dp(12)));
         float tx=(w-tile)*.5f,ty=dp(5)+Math.max(0,(h-ribbon-dp(8)-tile)*.5f-dp(1));
         if(id==0){
-            paint.setColor(0xff2a1a0e);rect.set(tx,ty,tx+tile,ty+tile);canvas.drawRoundRect(rect,dp(4),dp(4),paint);
-            text.setColor(0xffc9a44a);text.setTextSize(sp(18)*k);text.setTextAlign(Paint.Align.CENTER);canvas.drawText("+",w*.5f,ty+tile*.5f+sp(6)*k,text);
+            text.setColor(DexWindow.DIM);text.setTextSize(sp(16)*k);text.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics plus=text.getFontMetrics();canvas.drawText("+",w*.5f,ty+tile*.5f-(plus.ascent+plus.descent)*.5f,text);
         }else{
             paint.setColor(0xff1b120a);rect.set(tx,ty,tx+tile,ty+tile);canvas.drawRoundRect(rect,dp(4),dp(4),paint);        // dark tile
-            paint.setColor(0x80c9a44a);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));canvas.drawRoundRect(rect,dp(4),dp(4),paint);paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x405f4422);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));canvas.drawRoundRect(rect,dp(4),dp(4),paint);paint.setStyle(Paint.Style.FILL);
             float pad=tile*.14f;rect.set(tx+pad,ty+pad,tx+tile-pad,ty+tile-pad);
             if(icon!=null){paint.setColorFilter(new PorterDuffColorFilter(color,PorterDuff.Mode.MULTIPLY));paint.setAlpha(available?255:110);paint.setFilterBitmap(false);canvas.drawBitmap(icon,null,rect,paint);paint.setColorFilter(null);paint.setAlpha(255);}
             else if(id<0)drawAction(canvas,-id,rect);
@@ -110,17 +123,16 @@ final class DexItemButton extends View {
             }
         }
         float ry=h-dp(4)-ribbon;  // the black ribbon with the name, its ends notched
-        paint.setColor(0xff5a2418);rect.set(dp(5),ry,w-dp(5),ry+ribbon);canvas.drawRect(rect,paint);
-        paint.setColor(0x00000000);for(int i=0;i<3;i++){float y=ry+dp(2)+i*dp(4);canvas.drawRect(dp(5),y,dp(6.5f),y+dp(1.5f),paint);canvas.drawRect(w-dp(6.5f),y,w-dp(5),y+dp(1.5f),paint);}
-        text.setTextAlign(Paint.Align.CENTER);text.setTextSize(sp(8.5f)*k);text.setFakeBoldText(true);text.setColor(available||id==0?0xffffffff:0xff9a9a9a);
+        paint.setColor(0xdd2b170e);rect.set(dp(5),ry,w-dp(5),ry+ribbon);canvas.drawRect(rect,paint);
+        text.setTextAlign(Paint.Align.CENTER);text.setTextSize(sp(8.5f)*k);text.setFakeBoldText(true);text.setColor(id==0?DexWindow.DIM:(available?DexWindow.CREAM:0xff9a9a9a));
         String caption=id==0?"등록":TextUtils.ellipsize(name,text,w-dp(16),TextUtils.TruncateAt.END).toString();
-        canvas.drawText(caption,w*.5f,ry+ribbon*.5f+sp(3)*k,text);text.setFakeBoldText(false);
+        Paint.FontMetrics label=text.getFontMetrics();canvas.drawText(caption,w*.5f,ry+ribbon*.5f-(label.ascent+label.descent)*.5f,text);text.setFakeBoldText(false);
         if(id!=0&&count>=0){  // the count: a black disc at the icon's lower right, over the ribbon's top edge never under it
             float cr=dp(7.5f)*k,cx=Math.min(w-dp(5)-cr,tx+tile),cy=Math.min(ty+tile-dp(2),ry-cr+dp(2));
             paint.setColor(0xff111111);canvas.drawCircle(cx,cy,cr,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xffc9a44a);canvas.drawCircle(cx,cy,cr,paint);paint.setStyle(Paint.Style.FILL);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(0xff70634d);canvas.drawCircle(cx,cy,cr,paint);paint.setStyle(Paint.Style.FILL);
             text.setColor(available?0xffffffff:0xff9a9a9a);text.setTextSize(sp(count>=100?7:9)*k);text.setTextAlign(Paint.Align.CENTER);text.setFakeBoldText(true);
-            canvas.drawText(""+count,cx,cy+sp(3.2f)*k,text);text.setFakeBoldText(false);
+            Paint.FontMetrics quantity=text.getFontMetrics();canvas.drawText(""+count,cx,cy-(quantity.ascent+quantity.descent)*.5f,text);text.setFakeBoldText(false);
         }
     }
 }

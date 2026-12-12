@@ -22,7 +22,7 @@ final class DexGestureListView extends View {
     private int page;
 
     DexGestureListView(Context context, Host host, int current) {
-        super(context); this.host = host; this.current = current;
+        super(context); DexWindow.watch(this); this.host = host; this.current = current;
         for (int i = 0; i < ROWS; i++) rows[i] = new RectF();
         if (DexGestures.is(current)) page = (current - DexGestures.BASE - 1) / ROWS;
     }
@@ -45,7 +45,7 @@ final class DexGestureListView extends View {
         float w = getWidth(), h = getHeight(), m = dp(4), d = getResources().getDisplayMetrics().density;
         paint.setStyle(Paint.Style.FILL); paint.setColor(0xf0120c07); c.drawRect(0, 0, w, h, paint);
         float bh = Math.min(h * .12f, dp(38)), x0 = w * .2f, x1 = w * .8f, y1 = h - m - bh - m;
-        DexWindow.draw(c, paint, r, x0, m, x1, y1, 0xff2a1a0e, d);
+        DexWindow.draw(c, paint, r, x0, m, x1, y1, DexWindow.PANEL, d);
         float head = Math.min(h * .11f, dp(34)), hs = Math.min(head * .5f, dp(15));
         paint.setColor(0xff5a2418); r.set(x0 + dp(3), m + dp(3), x1 - dp(3), m + head); c.drawRect(r, paint);
         line(c, "액션", x0 + dp(10), m + head * .5f + hs * .4f, hs, 0xffffffff, Paint.Align.LEFT);
@@ -67,7 +67,7 @@ final class DexGestureListView extends View {
             line(c, DexGestures.NAMES[n - 1], rows[i].left + dp(14) + is, yy + rh * .5f + fs * .38f, fs, 0xffffffff, Paint.Align.LEFT);
         }
         close.set(x0, h - m - bh, x1, h - m);
-        DexWindow.draw(c, paint, r, close.left, close.top, close.right, close.bottom, 0xff3a2414, d);
+        DexWindow.draw(c, paint, r, close.left, close.top, close.right, close.bottom, DexWindow.BUTTON, d);
         line(c, "닫기", close.centerX(), close.centerY() + bh * .15f, Math.min(bh * .4f, dp(13)), 0xffffffff, Paint.Align.CENTER);
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
