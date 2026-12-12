@@ -399,8 +399,39 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             }
             if(q.optInt("alternative")!=0)content.addView(text("선택 묶음 "+q.optInt("alternative")+" · 같은 묶음 중 하나 완료",11,Color.LTGRAY));
         }
+        // the worn gear's free slots filled from the box (DexDecoAdvice), from the last save
+        private boolean advice, adviceBusy;
+        private java.util.List<String[]> adviceRows;
+        private long adviceStamp;
+        private void adviceView(){
+            filters.addView(button("돌아가기",new Runnable(){public void run(){advice=false;render();}}));
+            filters.addView(button("세이브 갱신",new Runnable(){public void run(){adviceRows=null;refreshSave(true);}}));
+            if(saveSnapshot==null){block("장비 스킬 추천","저장 기준 정보가 없어요. 게임에서 저장한 뒤 세이브 갱신을 눌러 주세요.");return;}
+            if(adviceRows==null||adviceStamp!=saveStamp){
+                block("장비 스킬 추천","계산하고 있어요…");
+                if(!adviceBusy){
+                    adviceBusy=true;final JSONObject snap=saveSnapshot;final long stamp=saveStamp;
+                    new Thread(new Runnable(){public void run(){
+                        java.util.List<String[]> rows;
+                        try{rows=DexDecoAdvice.advise(getContext(),snap);}catch(Exception e){rows=new ArrayList<>();rows.add(new String[]{"장비 스킬 추천","계산하지 못했어요: "+e.getMessage()});}
+                        final java.util.List<String[]> done=rows;
+                        new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){adviceBusy=false;if(!alive())return;adviceRows=done;adviceStamp=stamp;if(advice)render();}});
+                    }}).start();
+                }
+                return;
+            }
+            for(final String[] r:adviceRows){
+                block(r[0],r[1]);
+                if(r.length>2&&!r[2].isEmpty())content.addView(button("☆ 찜에 넣기",new Runnable(){public void run(){
+                    try{java.util.LinkedHashMap<Integer,Integer> m=new java.util.LinkedHashMap<>();for(String kv:r[2].split(",")){String[] x=kv.split(":");m.put(Integer.parseInt(x[0]),Integer.parseInt(x[1]));}
+                        DexDecoAdvice.wish(getContext(),m);android.widget.Toast.makeText(getContext(),"찜 목록에 보냈어요 (몇 초 뒤 반영)",android.widget.Toast.LENGTH_SHORT).show();
+                    }catch(Exception e){android.widget.Toast.makeText(getContext(),"찜에 넣지 못했어요: "+e.getMessage(),android.widget.Toast.LENGTH_LONG).show();}
+                }}));
+            }
+        }
         private void progress() {
             filters.addView(button("세이브 갱신",new Runnable(){public void run(){refreshSave(true);}}));
+            if(section==0)filters.addView(button("장비 스킬 추천",new Runnable(){public void run(){advice=true;render();}}));
             if(section==0)filters.addView(button("퀘스트 찾기",new Runnable(){public void run(){shopAuto=false;section=2;browsing=true;page=0;render();}}));
             if(section!=0){
             filters.addView(button("미완료 단계",new Runnable(){public void run(){section=1;if(saveSnapshot!=null){int start=progressGroup<=10?1:11,end=progressGroup<=10?10:22;for(int g=start;g<=end;g++){java.util.HashSet<String> all=new java.util.HashSet<>(),done=new java.util.HashSet<>();for(JSONObject q:quests)if(q.optInt("group")==g){String key=q.optInt("alternative")>0?"alt"+q.optInt("alternative"):"id"+q.optInt("id");all.add(key);if(checked(q))done.add(key);}if(!all.isEmpty()&&done.size()<all.size()){progressGroup=g;break;}}render();}}}));
@@ -505,6 +536,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             left.removeAllViews();right.removeAllViews();rightScroll.setVisibility(android.view.View.GONE);content=left;filters.removeAllViews();
             scroll.post(new Runnable(){public void run(){scroll.scrollTo(0,0);rightScroll.scrollTo(0,0);}});
             if(error!=null){block("도감",error);return;}
+            if(advice){adviceView();return;}
             if(section==1){progress();return;}
             if(section==0&&!pinned&&((town>=0&&town<=7)||live==0)){dashboard();return;}
             if(section==3){buildList();return;}
