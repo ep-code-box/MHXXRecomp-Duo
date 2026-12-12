@@ -60,6 +60,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
     };
     DexCompanion(Activity activity) {
         this.activity = activity;
+        DexUiAssets.init(activity);
         single = singleScreen(activity);
         displays = (DisplayManager)activity.getSystemService(Context.DISPLAY_SERVICE);
     }

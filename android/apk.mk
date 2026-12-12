@@ -49,7 +49,20 @@ $(DEX_DATA): $(DEX_GEN) | $(MHGU_DB)
 	PY=$(PY) tools/build-companion-data.sh "$(DEX_ROMFS)" "$(KOR_PATCH)" "$(MHGU_DB)"
 	@touch $@
 
-APK_DEPS     = $(DEX_DATA) $(APK_O)/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
+# Host decoder: do not run an Android binary on the build computer.
+DEX_UI_TOOL := build/mhxx-texextract$(if $(filter MINGW% MSYS% CYGWIN%,$(UNAME)),.exe)
+DEX_UI_DIR := android/generated/companion_ui
+DEX_UI_MANIFEST := $(DEX_UI_DIR)/manifest.json
+$(DEX_UI_TOOL): tools/texextract/texextract.c runtime/nvn/tegra.c runtime/nvn/formats.c runtime/nvn/bcn.c runtime/nvn/astc.c runtime/nvn/tegra.h runtime/nvn/bcn.h runtime/nvn/astc.h
+	sh tools/texextract/build.sh
+$(APK_O)/companion-ui-source: FORCE
+	@mkdir -p $(dir $@); echo '$(abspath $(DEX_ROMFS))|$(abspath $(KOR_PATCH))' > $@.new; \
+	    if cmp -s $@.new $@; then rm $@.new; else mv $@.new $@; fi
+$(DEX_DATA): $(DEX_UI_TOOL)
+$(DEX_UI_MANIFEST): tools/build_dex_ui_assets.py $(DEX_UI_TOOL) $(APK_O)/companion-ui-source $(wildcard $(DEX_ROMFS)/nativeNX/arc/resident.arc $(KOR_PATCH)/nativeNX/arc/resident.arc)
+	$(PY) tools/build_dex_ui_assets.py --romfs "$(DEX_ROMFS)" $(if $(KOR_PATCH),--patch-romfs "$(KOR_PATCH)") --extractor "$(DEX_UI_TOOL)" --output "$(DEX_UI_DIR)"
+
+APK_DEPS     = $(DEX_UI_MANIFEST) $(DEX_DATA) $(APK_O)/AndroidManifest.xml $(APP_RES) $(APK_O)/classes.dex $(EXE) $(if $(GEN_SRC),$(GAMELIB)) $(SDL_DEPS) \
                $(DRIVER_LIBS) android/apk.py $(wildcard extras/pipelines.list) $(LICENSE_TXT) $(BONUS)
 DEBUG_SIGN   = --ks "$(call win_path,$(DEBUG_KEY))" --ks-pass pass:android --key-pass pass:android
 # (no --key-pass: the keystore's; apksigner would read a second line of the same file for it. No v4 signature: it only
@@ -60,10 +73,11 @@ DIST_APK     = $(DIST)/Android-MHXXRecomp.$(VERSION).apk
 
 # $(call pack_apk,<apk>,<ABIs>,<apksigner's key options>)
 define pack_apk
+$(PY) tools/build_dex_ui_assets.py --romfs "$(DEX_ROMFS)" $(if $(KOR_PATCH),--patch-romfs "$(KOR_PATCH)") --extractor "$(DEX_UI_TOOL)" --output "$(DEX_UI_DIR)"
 @mkdir -p $(B)/lib/$(ABI) $(APK_O) $(dir $(1))
 cp $(SDL_DEPS) $(B)/lib/$(ABI)/
 rm -rf $(APK_O)/assets && mkdir -p $(APK_O)/assets/bonus && $(if $(wildcard extras/pipelines.list),cp extras/pipelines.list $(APK_O)/assets/ &&) \
-    cp -r $(B)/licenses $(APK_O)/assets/ $(if $(BONUS),&& cp "$(BONUS)" $(APK_O)/assets/bonus/system)
+    cp -r $(B)/licenses $(APK_O)/assets/ && cp -R "$(DEX_UI_DIR)" "$(APK_O)/assets/companion_ui" $(if $(BONUS),&& cp "$(BONUS)" $(APK_O)/assets/bonus/system)
 "$(BUILD_TOOLS)/aapt2" compile --dir android/res -o $(APK_O)/res.zip
 "$(BUILD_TOOLS)/aapt2" link -o $(APK_O)/base.apk --manifest $(APK_O)/AndroidManifest.xml -I "$(call win_path,$(ANDROID_JAR))" \
     -A $(APK_O)/assets $(APK_O)/res.zip --min-sdk-version $(API) --target-sdk-version $(TARGET_API) \

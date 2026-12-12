@@ -4,7 +4,7 @@ import android.graphics.Bitmap;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The game's own icon atlas (resident.arc GUI\99_texture\HD_cmn_icon_GSM_NOMIP, from the player's files): grey
+/** The game's own icon atlas (resident.arc GUI\99_texture\HD_cmn_icon_GSM_NOMIP, from private APK assets generated from the builder's files): grey
  *  icons the game tints with an item's colour. The item shapes are 48 px cells from y 416, ten a row (shape s at
  *  column s % 10, row s / 10); the horn's note is in the narrow column at the right. Loaded once, off the UI thread. */
 final class DexGameIcons {
@@ -28,7 +28,7 @@ final class DexGameIcons {
         new Thread(new Runnable() { public void run() {
             Bitmap b = null;
             try {
-                byte[] d = DexText.member(DexText.read(MHGUActivity.nativeDexTextPath(18, false)), "table\\itemData");
+                byte[] d = DexUiAssets.items();
                 int n = DexText.u32(d, 4);
                 int[] sh = new int[Math.max(0, n)], co = new int[Math.max(0, n)];
                 for (int i = 0; i < n && 8 + 44L * (i + 1) <= d.length; i++) {
@@ -38,9 +38,7 @@ final class DexGameIcons {
                 synchronized (DexGameIcons.class) { itemShape = sh; itemColor = co; }
             } catch (Throwable error) { android.util.Log.w("MHXXDex", "item icons: " + error); }
             try {
-                int[] a = nativeAtlas(MHGUActivity.nativeDexTextPath(18, false));
-                if (a != null && a.length >= 2 && a[0] > 0 && a[1] > 0 && a.length == 2 + a[0] * a[1])
-                    b = Bitmap.createBitmap(a, 2, a[0], a[0], a[1], Bitmap.Config.ARGB_8888);
+                b = DexUiAssets.bitmap("icons");
             } catch (Throwable error) { android.util.Log.w("MHXXDex", "game icons: " + error); }
             synchronized (DexGameIcons.class) { atlas = b; loading = false; }
             if (b != null && done != null) done.run();
@@ -68,9 +66,8 @@ final class DexGameIcons {
         new Thread(new Runnable() { public void run() {
             Bitmap f = null, p = null;
             try {
-                int[] a = nativePanelSheet(MHGUActivity.nativeDexTextPath(18, false));
-                if (a != null && a.length >= 2 && a[0] >= 446 && a[1] >= 73 && a.length == 2 + a[0] * a[1]) {
-                    Bitmap s = Bitmap.createBitmap(a, 2, a[0], a[0], a[1], Bitmap.Config.ARGB_8888);
+                Bitmap s = DexUiAssets.bitmap("arts");
+                if (s != null && s.getWidth() >= 446 && s.getHeight() >= 73) {
                     f = Bitmap.createBitmap(s, 211, 12, 234, 24); p = Bitmap.createBitmap(s, 224, 49, 208, 23);
                 }
             } catch (Throwable error) { android.util.Log.w("MHXXDex", "art bar: " + error); }
@@ -90,9 +87,7 @@ final class DexGameIcons {
             Bitmap[] b = new Bitmap[2];
             try {
                 for (int k = 0; k < 2; k++) {
-                    int[] a = nativeMonsterSheet(MHGUActivity.nativeDexTextPath(18, false), k);
-                    if (a != null && a.length >= 2 && a[0] > 0 && a[1] > 0 && a.length == 2 + a[0] * a[1])
-                        b[k] = Bitmap.createBitmap(a, 2, a[0], a[0], a[1], Bitmap.Config.ARGB_8888);
+                    b[k] = DexUiAssets.bitmap("monsters"+k);
                 }
             } catch (Throwable error) { android.util.Log.w("MHXXDex", "monster icons: " + error); }
             synchronized (DexGameIcons.class) { monsterSheets = b[0] != null ? b : null; monstersLoading = false; }

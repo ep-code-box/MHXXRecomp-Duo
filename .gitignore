@@ -59,3 +59,6 @@ tools/texpack/realesrgan/
 # The MHGU database the Android build fetches for the dex (third_party/mhgu-database/SOURCE.txt)
 /mhgu.db
 /mhgu.db.zip
+
+# Private companion UI atlases generated from the builder's own game
+/android/generated/

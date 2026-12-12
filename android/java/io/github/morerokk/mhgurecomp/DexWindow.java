@@ -10,13 +10,11 @@ import android.view.View;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
-/** Shared chrome. Texture crops come from the player's active resident.arc, never bundled game data. */
+/** Shared chrome. Texture crops come from private APK assets extracted from the builder's game files. */
 final class DexWindow {
     static final int RIM=0xff1b120a, GOLD=0xffc9a44a;
     static final int SCREEN=0xff120c07, PANEL=0xff2a1a0e, BUTTON=0xff3a2414,
         LIT=0xff7a5a1c, BAND=0xff5a2418, TITLE=0xfff0c668, CREAM=0xffe6d8b0, DIM=0xff9a8d78;
-    private static native int[] nativeWindowSheet(String arc);
-    private static native int[] nativeDecorSheet(String arc,int slot);
     private static volatile Bitmap lobby,quest,landscape;
     private static final Rect[] FRAME={new Rect(224,264,234,274),new Rect(234,264,302,274),new Rect(302,264,312,274),
         new Rect(224,274,234,350),null,new Rect(302,274,312,350),new Rect(224,350,234,360),new Rect(234,350,302,360),new Rect(302,350,312,360)};
@@ -43,17 +41,10 @@ final class DexWindow {
         loading=true; tried=android.os.SystemClock.uptimeMillis();
         new Thread(new Runnable() { public void run() {
             Bitmap b=null,wood=null,flags=null,scene=null; BitmapShader texture=null;
-            try {
-                int[] a=nativeWindowSheet(MHGUActivity.nativeDexTextPath(18,false));
-                if(a!=null && a.length>=2 && a[0]>=312 && a[1]>=360 && (long)a[0]*a[1]+2==a.length) {
-                    b=Bitmap.createBitmap(a,2,a[0],a[0],a[1],Bitmap.Config.ARGB_8888);
-                    texture=new BitmapShader(Bitmap.createBitmap(b,72,188,64,56),Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);
-                }
-            } catch(Throwable e) { android.util.Log.w("MHXXDex","window skin: "+e); }
-            // Read each atlas once, without copying any game data into the app package.
-            try { String arc=MHGUActivity.nativeDexTextPath(18,false);
-                wood=decor(arc,0);flags=decor(arc,1);scene=decor(arc,2);
-            } catch(Throwable e) { android.util.Log.w("MHXXDex","menu decorations: "+e); }
+            b=DexUiAssets.bitmap("window");
+            wood=DexUiAssets.bitmap("lobby");flags=DexUiAssets.bitmap("quest");scene=DexUiAssets.bitmap("landscape");
+            if(b!=null && b.getWidth()>=312 && b.getHeight()>=360)
+                texture=new BitmapShader(Bitmap.createBitmap(b,72,188,64,56),Shader.TileMode.REPEAT,Shader.TileMode.REPEAT);
             final Bitmap ready=b,woodReady=wood,flagsReady=flags,sceneReady=scene; final BitmapShader tile=texture;
             ui.post(new Runnable() { public void run() {
                 synchronized(DexWindow.class) { sheet=ready; pattern=tile;lobby=woodReady;quest=flagsReady;landscape=sceneReady;
@@ -64,15 +55,6 @@ final class DexWindow {
                 synchronized(backgrounds) { prune(backgrounds); for(WeakReference<Drawable> w:backgrounds) { Drawable d=w.get(); if(d!=null)d.invalidateSelf(); } }
             }});
         }},"MHXX-window-skin").start();
-    }
-    private static Bitmap decor(String arc,int slot) {
-        try {
-            int[] a=nativeDecorSheet(arc,slot);
-            int minW=slot==0?424:slot==1?1016:580,minH=slot==0?338:slot==1?1024:556;
-            if(a!=null&&a.length>=2&&a[0]>=minW&&a[1]>=minH&&(long)a[0]*a[1]+2==a.length)
-                return Bitmap.createBitmap(a,2,a[0],a[0],a[1],Bitmap.Config.ARGB_8888);
-        } catch(Throwable e) { android.util.Log.w("MHXXDex","menu decoration "+slot+": "+e); }
-        return null;
     }
     private static void patch(Canvas c,Paint p,Bitmap b,int x,int y,int w,int h,RectF dst) {
         if(b==null||x+w>b.getWidth()||y+h>b.getHeight())return;
