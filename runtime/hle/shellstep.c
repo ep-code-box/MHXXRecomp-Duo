@@ -43,7 +43,7 @@
 
 // From MHGU Recomp (c6c13e9, 90d4f91, f22f026, aaddf15, f29581c). MHXX 1.5.1: both updates are GU's instruction for
 // instruction (the shell fields below are the same offsets); the GU addresses in the text, the MHXX ones in
-// runtime/game/addr.h (docs/personal/mhgu-port-map.md).
+// runtime/game/addr.h (docs/mhgu-port/mhgu-port-map.md).
 
 #define FN_W04_UPDATE A_SHELLSTEP_FN_W04_UPDATE  // (shell): a bowgun shell's update (uShellPlw04_000, vtable 0x1960820 slot 9)
 #define FN_W10_UPDATE A_SHELLSTEP_FN_W10_UPDATE  // (shell): a Bow arrow's update (uShellPlw10_000, vtable 0x1961870 slot 9)

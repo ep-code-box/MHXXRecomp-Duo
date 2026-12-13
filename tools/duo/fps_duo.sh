@@ -2,7 +2,7 @@
 # Frame rate and per-thread CPU on the Duo, for before/after comparisons of a build. Reads only (no install, no input):
 # the game's own surface's present times from SurfaceFlinger (the last 128 frames, sampled every second and merged),
 # and `top -H` per thread at the start and the end.
-#   tools/personal/fps_duo.sh [seconds] [label]   -> local-build/perf/<time>-fps-<label>/
+#   tools/duo/fps_duo.sh [seconds] [label]   -> local-build/perf/<time>-fps-<label>/
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 app=io.github.mhxxrecomp.app

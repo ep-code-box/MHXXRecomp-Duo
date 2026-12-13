@@ -1,5 +1,5 @@
 """MHGU 1.4.0 recomp address -> MHXX 1.5.1 recomp address, via runtime/game/gu2xx.h, and the word there.
-  python3 tools/personal/gu2xx_addr.py 0xdbcd34 [0xEXPECTED] ...   (an address alone, or address:expected)"""
+  python3 tools/duo/gu2xx_addr.py 0xdbcd34 [0xEXPECTED] ...   (an address alone, or address:expected)"""
 import re, struct, sys, bisect, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from nso import Nso

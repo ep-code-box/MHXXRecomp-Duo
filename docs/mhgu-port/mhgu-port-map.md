@@ -1,6 +1,6 @@
 # MHGU Recomp → MHXX 주소 대응표
 
-MHGU Recomp 커밋이 쓰는 MHGU 1.4.0 주소와 MHXX 1.5.1 주소. `tools/personal/gu_port_map.py`로 만든다(같은 커밋 목록으로 다시 돌리면 갱신).
+MHGU Recomp 커밋이 쓰는 MHGU 1.4.0 주소와 MHXX 1.5.1 주소. `tools/duo/gu_port_map.py`로 만든다(같은 커밋 목록으로 다시 돌리면 갱신).
 주소는 실행 주소(main = 0x200000). "대응표" = `runtime/game/gu2xx.h`(두 게임에서 명령어가 같은 코드 범위)로 옮긴 값, "확인" = gen.py 패치의 기대 명령어까지 같음, "찾아야 함" = 공유 코드 밖(전역 변수, import, MHXX에서 바뀐 코드).
 
 ## fb4ce81 — fix: monster attack hit detection at high fps

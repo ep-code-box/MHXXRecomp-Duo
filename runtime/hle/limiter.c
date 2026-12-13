@@ -2,7 +2,7 @@
 // before it and reading the clock in a loop for the rest.
 //
 // From MHGU Recomp (9ecf9ea). MHXX 1.5.1: the limiter is 0xd9a23c, GU's 0xda5824 instruction for instruction (the GU
-// addresses below; the MHXX ones in runtime/game/addr.h, docs/personal/mhgu-port-map.md).
+// addresses below; the MHXX ones in runtime/game/addr.h, docs/mhgu-port/mhgu-port-map.md).
 //
 // The limiter (main 0xda5824, in the path the frame rate target drives: runtime/hle/vi.c) takes the frame's step from
 // the system tick. With 2 ms or more of the frame period left it sleeps (floor(ms) - 1) ms (nn::os::SleepThread, called
