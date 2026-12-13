@@ -32,6 +32,26 @@
 #define A_G_SQUEST                           0x1aac1c0u  // MHXX 1.5.1 (as sEnemy; +0xa4 in its users as in GU's). GU 1.4.0: 0x1a8ad90  sQuest *: +0xa4 cQuestData * of the quest being played (+0x8 quest number)
 #define A_G_SYSTEM                           0x2348764u  // MHXX 1.5.1 (read +0x68 at 0x8717ec, 0x92bea4; checked live 2026-11-06: +0x38 60.0, +0x3c 30.0 target, +0x44 ~30.0 measured). GU 1.4.0: 0x2326764  engine system object *: +0x68 the frame step in 60 fps frames
 
+// ---- runtime/hle/limiter.c (from MHGU Recomp 9ecf9ea; the limiter 0xd9a23c, GU 0xda5824, instruction for instruction)
+#define A_LIMITER_FN_SLEEP                   0x15e45f0u  // GU 1.4.0: 0x15efdb8  nn::os::SleepThread's import stub (its GOT slot's symbol)
+#define A_LIMITER_FN_TICK                    0xa33710u  // GU 1.4.0: 0xa3ec90  GetSystemTick() -> r0:r1, the game's wrapper
+#define A_LIMITER_LR_START                   0xd9a294u  // GU 1.4.0: 0xda587c  return from the limiter's first tick read (bl 0xa33710 at 0xd9a290)
+#define A_LIMITER_LR_SLEEP                   0xd9a744u  // GU 1.4.0: 0xda5d2c  return from its sleep (bl 0x15e45f0 at 0xd9a740)
+#define A_LIMITER_LR_SPIN                    0xd9a768u  // GU 1.4.0: 0xda5d50  return from its loop's tick read (bl 0xa33710 at 0xd9a764)
+#define LIMITER_PORTED (A_LIMITER_FN_SLEEP && A_LIMITER_FN_TICK && A_LIMITER_LR_START && A_LIMITER_LR_SLEEP && A_LIMITER_LR_SPIN)
+
+// ---- runtime/hle/shellstep.c (from MHGU Recomp c6c13e9, 90d4f91, f22f026, aaddf15, f29581c)
+#define A_SHELLSTEP_FN_W04_UPDATE            0x667714u  // GU 1.4.0: 0x66c880  a bowgun shell's update (uShellPlw04_000, vtable 0x19826f0 slot 9; GU 0x1960820)
+#define A_SHELLSTEP_FN_W10_UPDATE            0x674410u  // GU 1.4.0: 0x67957c  a Bow arrow's update (uShellPlw10_000, vtable 0x1983740 slot 9; GU 0x1961870)
+#define SHELLSTEP_PORTED (A_SHELLSTEP_FN_W04_UPDATE && A_SHELLSTEP_FN_W10_UPDATE)
+
+// ---- runtime/hle/emjump.c (from MHGU Recomp 9dd7909, 207a7d5, 038bd40; the store patches in tools/gen.py)
+#define A_EMJUMP_FN_GROUND                   0x2bde30u  // GU 1.4.0: 0x2bf0f4  (monster, s0): its height kept at or above the ground; 1 when lifted
+#define A_EMJUMP_LR_HOP_MOVE                 0xf5e7e0u  // GU 1.4.0: 0xf69f78  Plesioth's hop (6:14), after its move (bl 0x27c6f0 at 0xf5e7dc)
+#define A_EMJUMP_FN_MOVE                     0x27c644u  // GU 1.4.0: 0x27d718  (monster): one update's move from its velocity and acceleration
+#define A_EMJUMP_LR_LIFT_MOVE                0x118d4acu  // GU 1.4.0: 0x1198c44  Seltas Queen 7:58, after its move (bl 0x27c644 at 0x118d4a8)
+#define EMJUMP_PORTED (A_EMJUMP_FN_GROUND && A_EMJUMP_LR_HOP_MOVE && A_EMJUMP_FN_MOVE && A_EMJUMP_LR_LIFT_MOVE && A_G_SYSTEM)
+
 // ---- runtime/hle/buffcycle.c
 #define BUFFCYCLE_PORTED (A_G_SYSTEM)  // (and its tools/gen.py MHXX_PATCHES)
 
@@ -59,9 +79,6 @@
 #define A_DUMMY_FN_EN_DAMAGE                 0x0u  // GU 1.4.0: 0x29d6f8  (enemy, part, damage, kind): takes the damage from its HP
 #define A_DUMMY_FN_EN_SPEED                  0x0u  // GU 1.4.0: 0x2b0870  (enemy, speed s0): its motion's speed
 #define DUMMY_PORTED (A_DUMMY_FN_COLLISION && A_DUMMY_FN_EN_DAMAGE && A_DUMMY_FN_EN_SPEED && A_G_GAMECONTROL && A_G_SENEMY && A_G_SPLAYER)
-
-// ---- runtime/hle/emjump.c
-#define EMJUMP_PORTED (A_G_SYSTEM)  // (and its tools/gen.py MHXX_PATCHES)
 
 // ---- runtime/hle/emtrace.c
 #define A_EMTRACE_FN_FRAME                   0x0u  // GU 1.4.0: 0xda5824  engine frame start: sleeps to the target, sets the step (+0x68)

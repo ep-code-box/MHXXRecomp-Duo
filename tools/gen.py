@@ -149,6 +149,21 @@ MHXX_PATCHES = {
     # GU 0x10dc744)
     ('main', 0x10d0fac): (0xEE830A00, '{ extern float emturn_div(uint32_t, float, float, float); '
                           'c->v.f[0] = emturn_div(c->r[4], c->v.f[6], c->v.f[0], c->v.f[2]); }'),
+    # Akantor's tail swipe 7:0 / 7:36 (runtime/hle/emturn.c; MHGU Recomp e2258fa): a quarter turn spread over its motion's
+    # 30 fps updates, once per update with no frame step (`vdiv.f32 s0, s2, s0`, s2 = 16384, s0 = motion length / 2,
+    # r4 = the monster; GU 0x103e0d0, the swipe's sub-state 0x10328bc, GU 0x103e054)
+    ('main', 0x1032938): (0xEE810A00, '{ extern float emturn_per_update(uint32_t, float, float); '
+                          'c->v.f[0] = emturn_per_update(c->r[4], c->v.f[2], c->v.f[0]); }'),
+    # Ballista aim (runtime/hle/ballista.c; MHGU Recomp 1373663): mode 2 of the aim turn 0x49e698 (GU 0x4a1738) adds the
+    # stick's pitch step to the aim once per update with no frame step (`vadd.f32 s0, s2, s0`, s2 = the aim, r4 = the
+    # player; GU 0x4a1894)
+    ('main', 0x49e7f4): (0xEE310A00, '{ extern float ballista_aim_add(uint32_t, float, float); '
+                         'c->v.f[0] = ballista_aim_add(c->r[4], c->v.f[2], c->v.f[0]); }'),
+    # Carry run (runtime/hle/plcarry.c; MHGU Recomp 676a64b): the push of `vmov.f32 s6, #2.5` units per update along the
+    # hunter's facing (r4 = the player) is scaled by the frame step; 0x49126c the Moofy's run (GU 0x49430c), 0x48d2e0
+    # its twin (motion 0x138f; GU 0x490380)
+    ('main', 0x49126c): (0xEEB03A04, '{ extern float plcarry_push(uint32_t); c->v.f[6] = plcarry_push(c->r[4]); }'),
+    ('main', 0x48d2e0): (0xEEB03A04, '{ extern float plcarry_push(uint32_t); c->v.f[6] = plcarry_push(c->r[4]); }'),
     # Buff icon cycle (GU 0x834d20 / 0x834ef4; function 0x82ba0c)
     ('main', 0x82ba2c): (0xE2477001, '{ extern uint32_t buffcycle_tick(void); c->r[7] -= buffcycle_tick(); }'),
     ('main', 0x82bc00): (0xE3A00014, '{ extern uint32_t buffcycle_reload(void); c->r[0] = buffcycle_reload(); }'),
@@ -165,6 +180,9 @@ MHXX_PATCHES = {
     # camera helper 0x5d30a8 (GU 0x5d6df0) pushes its view again every update the script still asks for it and pops it
     # once; with the view already up (state 10, s16 at r5) it now skips the push (`ldr r0, [r4, #0x18]`, its first
     # instruction; GU 0x5d6e74) for its end (0x5d327c, `ldrh r0, [r5]`; GU 0x5d6fc4)
+    # Uroktor's leap out of the ground (runtime/hle/emjump.c emjump_launch; MHGU Recomp 038bd40): the store of the launch
+    # speed before its one-update move, `vstr s0, [r0, #0x14]` (GU 0x1308838; the action's update 0x12fce70, GU 0x13085e8)
+    ('main', 0x12fd0c0): (0xED800A05, '{ extern void emjump_launch(Cpu *); emjump_launch(c); }'),
     ('main', 0x5d312c): (0xE5940018, '{ extern int stageview_skip_push(uint32_t); if (stageview_skip_push(c->r[5])) '
                          'goto L_5d327c; c->r[0] = LD32(c->r[4] + 0x18u); }'),
 }
