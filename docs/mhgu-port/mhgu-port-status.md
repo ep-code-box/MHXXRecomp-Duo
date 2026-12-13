@@ -38,4 +38,4 @@ tools/venv/bin/python tools/duo/gu_port_map.py fb4ce81 b109b1b 4a6a1cb 451306c e
 | f71921a | 위아래 화면 바꾸기 | 안 함 (사용자 결정) |
 | f461327, 16148eb, 63228e0 | 쓰기 추적 | 안 함: 이 포크는 자체 mprotect 방식 |
 | c0c33f2, 7920f93 | 로딩 | 안 함: 기기에서 목록 0.2초, 캐시 이미 있음 |
-| eba0be8 | 드라이버 호환 모드 | 보류 |
+| eba0be8 | 드라이버 호환 모드 (인텔 UHD의 "vkQueueSubmit failed: -4") | 안 함: 듀오에선 그 오류가 없고, 켜면 ASTC를 CPU가 풀어 느려짐. MHXX에서도 같은 제보가 나오면 PC용으로 다시 검토 |
