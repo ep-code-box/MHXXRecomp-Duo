@@ -284,6 +284,12 @@ static void set_window_icon(void) {}
 #endif
 
 void ui_init(void) {
+#ifdef __ANDROID__
+    // (MHGU Recomp d982601) SDL's poll sentinel makes SDL_WaitEventTimeout spin on Android: every pump pushes one, and
+    // pushing an event queues a WAKE lifecycle event that releases the next wait at once, so the wait never blocks (this
+    // thread sat at 100% of a core, with no syscalls). Without the sentinel it blocks until an event or the timeout.
+    SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+#endif
     // (text entries draw the IME's composing syllable themselves, textinput.c: no IME window of the system's at the
     // window's corner. Read when the video starts, so before SDL_Init.)
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition,candidates");
