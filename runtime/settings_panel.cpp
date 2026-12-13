@@ -342,6 +342,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(fxaa);
     SAME(fxaa_mode);
     SAME(face_buttons);
+    SAME(stick_camera_smoothing);
     SAME(game_buttons);
     SAME(ldn_port);
     SAME(sync_small_monsters);
@@ -965,6 +966,7 @@ void reset_section() {
         break;
     case 2:
         c.face_buttons = f.face_buttons;
+        c.stick_camera_smoothing = f.stick_camera_smoothing;
         c.game_buttons = f.game_buttons;
         c.background_input = f.background_input;
         c.menu_chord = f.menu_chord;
@@ -1783,6 +1785,7 @@ std::vector<Row> main_rows() {
     case 2:
         add_choice(r, "face", "Face buttons", c.face_buttons, {tr("Position"), tr("Label")},
                    [](int v) { c.face_buttons = v; }, ini("FaceButtons"));
+        add_bool(r, "camera.smooth", "Stick camera smoothing", &c.stick_camera_smoothing, ini("StickCameraSmoothing"));
         add_choice(r, "gamebuttons", "Game button prompts", c.game_buttons, {tr("Auto"), "Switch", "Xbox", "PlayStation", tr("Keyboard")},
                    [](int v) { c.game_buttons = v; }, ini("GameButtons"));
         r.back().help = tr("The buttons shown in the game's own prompts and HUD. Each shows the controller button it is pressed with (Controller buttons), or with Keyboard its key (Keybinds). Auto: as the controller connected, the keyboard without one.");

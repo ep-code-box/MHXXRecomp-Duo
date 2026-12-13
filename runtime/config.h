@@ -69,6 +69,8 @@ typedef struct {
     int msaa;                 // samples of the 3D scene: 1 (off), 2, 4, 8
     int fxaa;                 // the game's own FXAA pass: 1 on, 0 off
     int face_buttons;         // FACE_*: controller face buttons by position (the Switch layout) or by their labels
+    int stick_camera_smoothing;  // [Controls] StickCameraSmoothing: 1 the game eases the hunt camera after a stick turn,
+                                 // 0 the turn goes to the camera's eased angles too (runtime/hle/mousecam.c; MHGU Recomp 7f9fcd6)
     int gyro;                 // [Controls] Gyro: the controller's motion sensors as the six-axis sensor, for mods (runtime/motion.c)
     int game_buttons;         // GAME_BUTTONS_*: the game's button prompts (Auto: as the controller at the start)
     int ldn_port;             // local play: the port a hosted hub listens on (TCP; UDP for LAN search)
@@ -228,6 +230,7 @@ int config_live_fxaa(void);
 int config_live_msaa(void);
 int config_live_vsync(void);
 int config_live_face_buttons(void);
+int config_live_stick_camera_smoothing(void);  // [Controls] StickCameraSmoothing
 int config_live_menu_confirm(void);
 int config_live_background_input(void);
 int config_live_combo_window(void);

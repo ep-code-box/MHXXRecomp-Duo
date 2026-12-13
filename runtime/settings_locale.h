@@ -69,6 +69,8 @@ static inline const char *settings_text_ko(const char *english) {
         {"Application audio", "프로그램 오디오"},
         {"Master volume", "전체 음량"},
         {"Face buttons", "앞면 버튼 배치"},
+        {"Stick camera smoothing", "스틱 카메라 부드럽게"},
+        {"In a hunt the game eases the camera toward where the stick turns it, so turns speed up and slow down gently. Off: the camera turns exactly with the stick (it still eases when it resets behind you)", "사냥 중에 게임은 스틱이 돌린 쪽으로 카메라를 천천히 따라가게 해서, 회전이 부드럽게 빨라지고 느려집니다. 끄면 카메라가 스틱을 그대로 따라 돕니다 (등 뒤로 되돌릴 때는 계속 부드럽게 움직입니다)"},
         {"Game button prompts", "게임 버튼 아이콘"},
         {"Keyboard", "키보드"},
         {"Nickname", "닉네임"},

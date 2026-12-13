@@ -48,9 +48,23 @@ void mousecam_add(float dx, float dy) {
 
 static int clamp_pitch(int p) { return p < -PITCH_MAX ? -PITCH_MAX : p > PITCH_MAX ? PITCH_MAX : p; }
 
+// [Controls] StickCameraSmoothing Off (MHGU Recomp 7f9fcd6): the stick only moves the heading (+QC_*_TO), and the camera
+// update eases the angles it is at (+QC_*_NOW) toward it each update, so turns start and stop softly. Off adds the
+// stick's turn this update to the eased angles as well. Only the turn moves them: a gap the camera was already easing
+// through (a reset behind the hunter) is kept.
+static void stick_unsmoothed(uint32_t cam, uint32_t yaw_to0, uint32_t pitch_to0) {
+    int dy = (int16_t)(uint16_t)(LD32(cam + QC_YAW_TO) - yaw_to0);
+    int dp = (int16_t)LD32(cam + QC_PITCH_TO) - (int16_t)pitch_to0;
+    if (dy) ST32(cam + QC_YAW_NOW, (LD32(cam + QC_YAW_NOW) + (uint32_t)dy) & 0xffffu);
+    if (dp) ST32(cam + QC_PITCH_NOW, (uint32_t)clamp_pitch((int16_t)LD32(cam + QC_PITCH_NOW) + dp) & 0xffffu);
+}
+
 static void camera_stick(Cpu *c) {
     uint32_t cam = c->r[0], invert = c->r[1];
+    bool unsmoothed = sane(cam) && !config_live_stick_camera_smoothing();
+    uint32_t yaw_to0 = unsmoothed ? LD32(cam + QC_YAW_TO) : 0, pitch_to0 = unsmoothed ? LD32(cam + QC_PITCH_TO) : 0;
     fnhook_call_original(c, FN_CAMERA_STICK);
+    if (unsmoothed) stick_unsmoothed(cam, yaw_to0, pitch_to0);
     uint64_t now = plat_now_ns(), seen = g_seen_ns;
     g_seen_ns = now;
     pthread_mutex_lock(&g_lock);

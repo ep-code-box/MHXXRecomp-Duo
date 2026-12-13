@@ -66,6 +66,7 @@
     .shader_prewarm = 1,                                                                            \
     /* [Controls] */                                                                                \
     .face_buttons = FACE_POSITION,                                                                  \
+    .stick_camera_smoothing = 1,                                                                    \
     .menu_confirm = MENU_CONFIRM_ORIGINAL,                                                          \
     .background_input = 1,                                                                          \
     .combo_window = COMBO_LENIENT,                                                                  \
@@ -286,6 +287,11 @@ static const char DEFAULT_INI[] =
     "; Position, Label\n"
     "; Default: Position\n"
     "FaceButtons = Position\n"
+    "\n"
+    "; In a hunt the game eases the camera toward where the stick turns it, so turns speed up and slow down gently. Off: the\n"
+    "; camera turns exactly with the stick (it still eases when it resets behind you)\n"
+    "; Default: On\n"
+    "StickCameraSmoothing = On\n"
     "\n"
     "; The game's button prompts: as a Switch, Xbox or PlayStation controller's, each showing the button it is pressed with\n"
     "; ([Controller]), or the keyboard's keys ([Keybinds]). Auto: as the controller connected (none: the keyboard's).\n"
@@ -734,6 +740,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Controls", "BackgroundInput", background_input, false),
     ON_OFF("Controls", "MenuChord", menu_chord, false),
     ON_OFF("Controls", "Gyro", gyro, false),
+    ON_OFF("Controls", "StickCameraSmoothing", stick_camera_smoothing, false),
     {"Controls", "ComboInputWindow", SET_CHOICE, F(combo_window), 0, 0, 0, "Lenient,Strict", NULL, false, ERR_MISC},
     {"Controls", "ChatKey", SET_TEXT, F(chat_key), sizeof g_config.chat_key, 0, 0, NULL, NULL, false, ERR_MISC},
     {"Mouse", "MouseSensitivity", SET_FLOAT, F(mouse_sensitivity), 0, 0.1f, 10.0f, NULL, NULL, false, ERR_VIEW},
