@@ -25,6 +25,7 @@ body.map-split-page{overflow:hidden}
 .map-details>.card:first-child{margin-top:0}
 .map-details .source-picked{outline:1px solid #c9a44a;outline-offset:-1px;background:#3a2816}
 .map-details h2{font-size:16px}.map-details .source-map-jump{min-height:32px;padding:4px 8px;margin:4px 0}
+.src-head{display:flex;align-items:center;gap:6px;margin:-2px 0 6px}.src-head>b{font-size:15px;color:#f0c668;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.src-head button{min-height:30px;padding:3px 9px}.src-tabs{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:0 0 6px}.src-tabs>button{min-height:30px;padding:3px 9px}.src-ranks{margin-left:auto;display:flex;gap:2px}.src-ranks button{min-height:26px;padding:2px 6px;font-size:11px}.src-row{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;padding:6px 8px;border-left:2px solid #c9a44a;margin:3px 0;background:#2a1a0e;cursor:pointer}.src-row>b{grid-row:span 2;align-self:center;min-width:52px}.src-row>.muted{grid-column:2}.src-row.source-picked{background:#4a3214}.src-more{display:block;border:0;background:none;padding:2px 0}.src-row[hidden]{display:none}
 .source-top-actions{display:flex;gap:6px;margin:6px 0}.source-top-actions button{flex:1;min-width:0;padding:5px 7px}.source-counts{font-size:11px;margin:4px 0 6px}.map-empty{color:#a89a80;font-size:12px;line-height:1.6;padding:12px 4px}
 </style></head><body>
 <div class="fixed"><div class="row"><button onclick="view='wish';render()">찜 목록</button><button onclick="view='field';render()">사냥·채집</button><button onclick="refreshInventory()">보유량 갱신</button></div><div id="saveStatus" class="bad" style="padding-top:5px" hidden></div></div>
@@ -144,16 +145,27 @@ function fieldHTML(){let h='<div class="card"><h2>몬스터 · 채집 현장 정
  }else h+='<div class="card">몬스터를 고르면 출현·이동·휴식 구역과 보상을, 지역을 고르면 구역별 채집 소재를 볼 수 있어요.</div>';
  return h+'<footer class="muted">'+(FIELD_DATA.source?.name?esc(FIELD_DATA.source.name)+'<br>':'')+'각 항목의 출처를 함께 표시해요. 이동 구역 목록은 현재 몬스터 위치나 실시간 이동 추적이 아니에요.</footer>';
 }
-function fieldSourceHTML(id){let h='<h3>채집 · 몬스터 소재 입수처</h3>'+fieldRankSelect();const gathers=fieldGatherRows(FIELD_DATA,id,fieldRankFilter),drops=fieldDropRows(FIELD_DATA,id,fieldRankFilter),limit=sourceExpanded?Infinity:12;
- h+='<p class="muted">일본 MHXX 소재 보상표 우선 · 채집과 일부 항목은 MHGU 참고 자료예요. 확률은 각 추첨표 기준이에요.</p>';
- const byLoc={};for(const r of gathers)(byLoc[fieldBaseLocation(r.location)]||=[]).push(r);const locs=Object.entries(byLoc);
- for(const [loc,rows] of locs){const best={};for(const r of rows){const k=areaKey(r.area);best[k]=Math.max(best[k]||0,r.chance);}h+=`<div class="source"><b>${esc(fx.locations[loc]?.name?.split('・')[0])} 채집 지도</b>${gatherMapHTML(+loc,rows.map(r=>({...r,id:-1})),r=>best[areaKey(r.area)]+'%')}</div>`;}
- if(!locs.length){const seenMaps=new Set();for(const r of drops){const m=fx.monsters[r.monster];for(const habitat of m?.habitats||[]){const key=fieldBaseLocation(habitat.location);if(seenMaps.has(key))continue;const map=habitatMapHTML(habitat);if(map){seenMaps.add(key);h+=`<div class="source"><b>${esc(m.name)} · ${esc(fx.locations[habitat.location]?.name||'출현 지역')}</b>${map}</div>`;}}}}
- for(const r of gathers.slice(0,limit))h+=`<div class="source" data-map-location="${fieldBaseLocation(r.location)}" data-map-area="${esc(areaKey(r.area))}"><b>${esc(fx.locations[r.location]?.name)} · ${esc(r.area)}</b><p>${esc(fieldRank(r.rank))} · ${esc(r.site)} · ${r.quantity}개 · ${r.chance}%</p><div class="muted">${r.fixed?'고정':'랜덤'} 포인트${r.rare?' · 희귀':''} · 포인트 그룹 #${r.group}</div>${button('지도에서 구역 보기',`chooseSourceMap(${fieldBaseLocation(r.location)},'${areaKey(r.area)}')`,'source-map-jump')}${button('해당 지역 전체 채집',`fieldLocation=${r.location};fieldMonster=null;view='field';render()`)}</div>`;
- for(const r of drops.slice(0,limit)){const m=fx.monsters[r.monster];h+=`<div class="source"><b>${esc(m?.name||r.monster)}</b><p>${esc(fieldRank(r.rank))} · ${esc(fieldCondition(r.condition))} · ${r.quantity}개 · ${r.chance}% · ${r.source?.game==='MHXX'?'일본 MHXX':'MHGU 참고'}</p>${button('출현·이동·휴식 구역',`viewMonster(${r.monster})`)}</div>`;}
- if(!gathers.length&&!drops.length)h+='<p>이 등급의 채집·몬스터 보상 자료가 없어요.</p>';
- if(!sourceExpanded&&(gathers.length>12||drops.length>12))h+=button(`전체 입수처 펼치기 (채집 ${gathers.length} · 몬스터 ${drops.length})`,"sourceExpanded=true;render()",'full');
- return h+'<h3>퀘스트 보상 · 실제 MHXX 데이터</h3>';
+let sourceTab=null;
+function sourceRankChips(){return '<span class="src-ranks">'+[['all','전체'],['LR','하위'],['HR','상위'],['G','G']].map(([v,t])=>`<button class="${v===fieldRankFilter?'selected':''}" onclick="fieldRankFilter='${v}';sourceExpanded=false;render()">${t}</button>`).join('')+'</span>';}
+// One kind of source at a time (gathering / monsters / quest rewards). Gathering rows follow the left map: only the
+// picked ground's areas show, in area order, and touching one marks it on the map.
+function fieldSourceHTML(id,questCount){const gathers=fieldGatherRows(FIELD_DATA,id,fieldRankFilter),drops=fieldDropRows(FIELD_DATA,id,fieldRankFilter),limit=sourceExpanded?Infinity:12;
+ const tabs=[['gather','채집',gathers.length],['monster','몬스터',drops.length],['quest','퀘스트',questCount]];
+ let tab=sourceTab;if(!tabs.some(t=>t[0]===tab&&t[2]))tab=(tabs.find(t=>t[2])||tabs[0])[0];
+ let h='<div class="src-tabs">'+tabs.map(([k,t,n])=>`<button class="${k===tab?'selected':''}"${n?'':' disabled'} onclick="sourceTab='${k}';render()">${t} ${n}</button>`).join('')+sourceRankChips()+'</div>';
+ if(tab==='gather'){
+  const byLoc={};for(const r of gathers)(byLoc[fieldBaseLocation(r.location)]||=[]).push(r);
+  for(const [loc,rows] of Object.entries(byLoc)){const best={};for(const r of rows){const k=areaKey(r.area);best[k]=Math.max(best[k]||0,r.chance);}h+=`<div class="source"><b>${esc(fx.locations[loc]?.name?.split('・')[0])}</b>${gatherMapHTML(+loc,rows.map(r=>({...r,id:-1})),r=>best[areaKey(r.area)]+'%')}</div>`;
+   rows.sort((x,y)=>String(areaKey(x.area)).localeCompare(String(areaKey(y.area)),'ko',{numeric:true})||y.chance-x.chance);
+   for(const r of rows)h+=`<div class="src-row" data-map-location="${loc}" data-map-area="${esc(areaKey(r.area))}" onclick="chooseSourceMap(${loc},'${areaKey(r.area)}')"><b>${esc(r.area)}</b><span>${esc(r.site)} <b class="gold">${r.chance}%</b></span><span class="muted">${esc(fieldRank(r.rank))} ×${r.quantity} · ${r.fixed?'고정':'랜덤'}${r.rare?' · 희귀':''}</span></div>`;
+   h+=`<div class="src-row src-more" data-map-location="${loc}">${button('이 지역 채집 전체 보기',`fieldLocation=${rows[0].location};fieldMonster=null;view='field';render()`,'full')}</div>`;}
+ }else if(tab==='monster'){
+  const seenMaps=new Set();for(const r of drops){const m=fx.monsters[r.monster];for(const habitat of m?.habitats||[]){const key=fieldBaseLocation(habitat.location);if(seenMaps.has(key))continue;const map=habitatMapHTML(habitat);if(map){seenMaps.add(key);h+=`<div class="source"><b>${esc(m.name)}</b>${map}</div>`;}}}
+  for(const r of drops.slice(0,limit)){const m=fx.monsters[r.monster];h+=`<div class="src-row" onclick="viewMonster(${r.monster})"><b>${esc(m?.name||r.monster)}</b><span>${esc(fieldCondition(r.condition))} <b class="gold">${r.chance}%</b></span><span class="muted">${esc(fieldRank(r.rank))} ×${r.quantity}${r.source?.game==='MHXX'?'':' · MHGU 참고'}</span></div>`;}
+  if(!sourceExpanded&&drops.length>12)h+=button(`몬스터 ${drops.length}곳 모두 보기`,"sourceExpanded=true;render()",'full');
+ }
+ if(!gathers.length&&!drops.length&&!questCount)h+='<p>이 등급의 입수 자료가 없어요.</p>';
+ return [h,tab];
 }
 
 function suggestedTargets(mode){
@@ -314,12 +326,12 @@ function combatAdviceHTML(m){let h='';if(m.hitzones?.length){const type=[4,6,10]
 function recipeName(k){const v=k.split(':');if(v[0]==='a')return ix.armor[v[1]+':'+v[2]]?.name||k;if(v[0]==='d')return nameOf(+v[1]);return (ix.weapons[v[1]+':'+v[2]]?.name||k)+' Lv'+v[3];}
 function sourceHTML(id){const item=ix.items[id],entries=EQUIPMENT.sources[id]||[];
  const owned=inv?.items?.[id]||0,need=wishTotals()[id]?.need??materialPlan(build,ix,inv,choices).materials.find(m=>m.id===+id)?.need;
- let h=`<div class="card"><h2>${esc(item?.name||id)}</h2><p class="source-counts">보유 ${owned}${need==null?'':` · 필요 ${need} · <span class="${owned<need?'bad':'good'}">부족 ${Math.max(0,need-owned)}</span>`}</p><details><summary class="muted">소재 설명</summary><p>${esc(item?.description||'')}</p></details><div class="source-top-actions">${button('소재 목록으로',"sourceItem=null;render()")}`;
- h+=button(farmGoals.includes(+id)?'추적 해제':'소재 추적',`toggleFarmGoal(${id})`)+'</div>';
- h+=fieldSourceHTML(id);
- const seen=new Set(),list=entries.filter(x=>quests[x[0]]).sort((a,b)=>b[3]-a[3]);
- for(const [qid,slot,count,chance] of list){const k=qid+':'+slot;if(seen.has(k))continue;seen.add(k);if(seen.size>12)break;const q=quests[qid];h+=`<div class="source"><div class="${q.kind==='urgent'?'urgent':'tag'}">${q.kind==='key'?'◆ 키퀘':q.kind==='urgent'?'！긴급':''} ${esc(q.category)} ★${q.stars}</div><b>${esc(q.title)}</b><p>${esc(q.goal)} · ${esc(q.stage)}</p><div class="muted">${slot===4?'서브':'퀘스트'} 보상표 추첨 ${chance}% · ${count}개 (퀘스트 전체 획득률과는 달라요)</div>${button('하단 퀘스트 상세 보기',`openQuest(${qid})`,'full')}</div>`;}
- if(!seen.size)h+='<p>연결된 퀘스트 보상표가 없어요. 채집·박리·부위 파괴·교역 전용 입수 경로를 추가 확인해야 해요.</p>';
+ const seen=new Set(),list=entries.filter(x=>quests[x[0]]).sort((a,b)=>b[3]-a[3]).filter(([qid,slot])=>{const k=qid+':'+slot;if(seen.has(k))return false;seen.add(k);return true;});
+ let h=`<div class="card"><div class="src-head">${button('◀',"sourceItem=null;sourceTab=null;render()")}<b>${esc(item?.name||id)}</b><span>${owned}${need==null?'':` / ${need}${owned<need?` <span class="bad">(부족 ${need-owned})</span>`:' <span class="good">충분</span>'}`}</span>${button(farmGoals.includes(+id)?'★ 추적 중':'☆ 추적',`toggleFarmGoal(${id})`,farmGoals.includes(+id)?'selected':'')}</div>`;
+ const [body,tab]=fieldSourceHTML(id,list.length);h+=body;
+ if(tab==='quest')for(const [qid,slot,count,chance] of list.slice(0,sourceExpanded?Infinity:12)){const q=quests[qid];h+=`<div class="src-row" onclick="openQuest(${qid})"><b>${esc(q.title)}</b><span><span class="${q.kind==='urgent'?'urgent':'tag'}">${q.kind==='key'?'◆키 ':q.kind==='urgent'?'！긴급 ':''}${esc(q.category)} ★${q.stars}</span> <b class="gold">${chance}%</b></span><span class="muted">${slot===4?'서브':'메인'} 보상 ×${count} · ${esc(q.stage)}</span></div>`;}
+ if(tab==='quest'&&!sourceExpanded&&list.length>12)h+=button(`퀘스트 ${list.length}개 모두 보기`,"sourceExpanded=true;render()",'full');
+ h+=`<details><summary class="muted">소재 설명 · 자료 출처</summary><p>${esc(item?.description||'')}</p><p class="muted">%는 각 추첨표(채집 포인트·보상표) 안의 비율이에요. 일본 MHXX 보상표 우선, 채집 일부는 MHGU 참고.</p></details>`;
  return h+'</div>';
 }
 function materialsHTML(){if(sourceItem!=null)return sourceHTML(sourceItem);const p=materialPlan(build,ix,inv,choices);let h='<div class="card"><h2>필요 소재 · 생산 기준</h2><p class="muted">보유 장비는 다시 생산하지 않아요. 장식주는 다른 보유 장비에서 회수 가능한 수량을 포함해요. 방어구 강화 비용은 별도예요.</p>';
@@ -359,6 +371,7 @@ function chooseSourceMap(location,area=null){
  for(const p of pages){p.classList.toggle('active',p===page);for(const mark of p.querySelectorAll('[data-area]'))mark.classList.toggle('focus',p===page&&mark.dataset.area===sourceMapArea);}
  for(const b of root.querySelectorAll('.map-choices button'))b.setAttribute('aria-pressed',String(+b.dataset.location===+location));
  for(const row of root.querySelectorAll('.map-details .source[data-map-location]'))row.classList.toggle('source-picked',+row.dataset.mapLocation===+location&&row.dataset.mapArea===sourceMapArea);
+ for(const row of root.querySelectorAll('.map-details .src-row[data-map-location]')){row.hidden=+row.dataset.mapLocation!==+location;row.classList.toggle('source-picked',!row.hidden&&row.dataset.mapArea===sourceMapArea);}
  sizeSourceMap();
 }
 function mountMapSplit(){

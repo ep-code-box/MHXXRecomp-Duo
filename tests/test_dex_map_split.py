@@ -30,8 +30,9 @@ async function runSplitTest(){
   check(map.getBoundingClientRect().bottom<=aside.getBoundingClientRect().bottom+1,'complete map fits left pane');
   const tabs=[...document.querySelectorAll('.map-choices button')];check(tabs.length>1,'all gathering regions selectable');
   tabs[1].click();check(+document.querySelector('.map-page.active').dataset.location===+tabs[1].dataset.location,'region selection changes active map');
-  const jump=document.querySelector('.source-map-jump');jump.click();await frame();
-  const row=jump.closest('[data-map-location]');
+  check([...document.querySelectorAll('.src-row[data-map-location]')].every(r=>r.hidden===(+r.dataset.mapLocation!==+tabs[1].dataset.location)),'rows follow the chosen ground');
+  const jump=document.querySelector('.src-row[data-map-area]:not([hidden])');jump.click();await frame();
+  const row=jump;
   check(+document.querySelector('.map-page.active').dataset.location===+row.dataset.mapLocation,'acquisition row selects its map');
   check(!!document.querySelector('.map-page.active .mk.focus'),'acquisition row highlights its area');
   check(document.querySelector('.map-details').scrollTop>0,'map selection preserves detail scroll');

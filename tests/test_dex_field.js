@@ -22,7 +22,7 @@ html=html.slice(html.indexOf('const ix='));
 vm.runInContext(fs.readFileSync(root+'/android/res/raw/dex_builder_core.js','utf8')+'\n'+fs.readFileSync(root+'/android/res/raw/dex_field_core.js','utf8')+'\n'+html,ctx);
 vm.runInContext('viewFieldQuest(206)',ctx);assert(element.innerHTML.includes('도스맛카오'));assert(element.innerHTML.includes('시작 구역'));assert(element.innerHTML.includes('정해진 이동 순서는 없어요'));
 if(maps){assert(element.innerHTML.includes('data:image/png;base64,'));assert(element.innerHTML.includes('>시작<'));assert(element.innerHTML.includes('>휴식<'));}
-vm.runInContext("sourceItem=320;sourceExpanded=true;view='materials';render()",ctx);assert(element.innerHTML.includes('채광'));assert(element.innerHTML.includes('구역 3'));assert(element.innerHTML.includes('실제 MHXX 데이터'));
+vm.runInContext("sourceItem=320;sourceExpanded=true;view='materials';render()",ctx);assert(element.innerHTML.includes('채광'));assert(element.innerHTML.includes('구역 3'));assert(element.innerHTML.includes('src-tabs'));assert(element.innerHTML.includes('퀘스트 '));
 assert.equal(vm.runInContext('viewFieldQuest(107);fieldLocation',ctx),101);
 vm.runInContext('viewMonster(4130)',ctx);assert(element.innerHTML.includes('구역 단위 출현 자료가 없어요'));assert(element.innerHTML.includes('출현 퀘스트'));
 vm.runInContext("fieldMonster=null;fieldLocation=1;view='field';render()",ctx);assert(element.innerHTML.includes('구역별 채집'));assert(element.innerHTML.includes('채광'));

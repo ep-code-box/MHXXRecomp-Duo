@@ -17,9 +17,9 @@ final class DexFieldGuide {
   String[] keys={"fire","water","thunder","ice","dragon"},names={"불","물","번개","얼음","용"};
   int cls=save==null?7:save.optInt("cls",7);String hit=(cls==4||cls==6||cls==10)?"shot":(cls==2||cls==12)?"impact":"cut";
   StringBuilder out=new StringBuilder();Set<Integer> seen=new HashSet<>();
-  // the quest's large monsters: those its text names (questMonsters), then every one whose quest list has it
+  // the quest's large monsters: only those its own text names (questMonsters). A monster's quest list (MHGU reference)
+  // also has monsters that merely live on the ground, which showed weaknesses of monsters the quest doesn't have.
   List<Integer> all=new ArrayList<>();for(int i=0;ids!=null&&i<ids.length();i++)all.add(ids.optInt(i));
-  int qid=q.optInt("id");for(JSONObject m:monsters.values()){JSONArray qs=m.optJSONArray("quests");for(int i=0;qs!=null&&i<qs.length();i++)if(qs.optInt(i)==qid){all.add(m.optInt("id"));break;}}
   for(int id:all){if(seen.size()>=6)break;
    JSONObject m=monsters.get(id);if(m==null||m.optBoolean("small")||!seen.add(id))continue;
    JSONArray meat=m.optJSONArray("hitzones");if(meat==null||meat.length()==0){if(out.length()>0)out.append("\n");out.append(m.optInt("icon",-1)).append("\t").append(m.optString("name")).append("  정보 없음");continue;}
@@ -112,11 +112,17 @@ final class DexFieldGuide {
   if(small>0){Map<String,Integer> at=smallAreas(q,small);if(at.isEmpty())return monsters.get(small).optString("name")+": 이 퀘스트의 배치 자료가 없어요.";
    for(Map.Entry<String,Integer> e:at.entrySet())marks.add(new DexMapView.Mark(e.getKey(),DexMapView.MOVE,e.getValue()+"마리"));
    return monsters.get(small).optString("name")+": "+join(new LinkedHashSet<>(toInts(at.keySet())))+"번 구역에 나와요 · 숫자는 처음 배치된 마릿수\n배치: 게임 퀘스트 데이터 · 잡은 뒤 다시 나오는 수는 달라요";}
-  JSONArray ids=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
-  for(int i=0;ids!=null&&i<ids.length();i++){JSONObject m=monsters.get(ids.optInt(i));if(m==null||m.optBoolean("small"))continue;JSONArray habitats=m.optJSONArray("habitats");
+  JSONArray found=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
+  // the goal's own target first (the list is in text order, so an intruder in the goal line could come first)
+  List<Integer> ids=new ArrayList<>(),later=new ArrayList<>();
+  for(int i=0;found!=null&&i<found.length();i++){JSONObject m=monsters.get(found.optInt(i));if(m==null||m.optBoolean("small"))continue;(q.optString("goal").contains(m.optString("name"))?ids:later).add(m.optInt("id"));}
+  List<String> others=new ArrayList<>();for(int i=1;i<ids.size();i++)others.add(monsters.get(ids.get(i)).optString("name"));
+  ids.addAll(later);
+  for(int id:ids){JSONObject m=monsters.get(id);JSONArray habitats=m.optJSONArray("habitats");
    for(int j=0;habitats!=null&&j<habitats.length();j++){JSONObject h=habitats.getJSONObject(j);if(baseLocation(h.optInt("location"))!=baseLocation(loc))continue;
-    JSONArray start=h.optJSONArray("start"),move=h.optJSONArray("move"),rest=h.optJSONArray("rest");JSONObject stay=h.optJSONObject("stay");
-    Set<Integer> starts=new LinkedHashSet<>(),rests=new LinkedHashSet<>();for(int k=0;start!=null&&k<start.length();k++)starts.add(start.optInt(k));for(int k=0;rest!=null&&k<rest.length();k++)rests.add(rest.optInt(k));
+    JSONArray start=h.optJSONArray("start"),move=h.optJSONArray("move"),rest=h.optJSONArray("rest"),special=h.optJSONArray("specificStart");JSONObject stay=h.optJSONObject("stay");
+    Set<Integer> starts=new LinkedHashSet<>(),rests=new LinkedHashSet<>(),specials=new TreeSet<>();for(int k=0;start!=null&&k<start.length();k++)starts.add(start.optInt(k));for(int k=0;rest!=null&&k<rest.length();k++)rests.add(rest.optInt(k));
+    for(int k=0;special!=null&&k<special.length();k++)if(!starts.contains(special.optInt(k)))specials.add(special.optInt(k));
     Set<Integer> all=new TreeSet<>();for(int k=0;move!=null&&k<move.length();k++)all.add(move.optInt(k));all.addAll(starts);all.addAll(rests);
     String longest=null;int most=0;Map<Integer,Integer> stays=new TreeMap<>();
     for(int a:all){JSONArray t=stay==null?null:stay.optJSONArray(""+a);String time=t==null?"":secs(t.optInt(0));
@@ -133,6 +139,8 @@ final class DexFieldGuide {
     if(longest!=null)head.append(" (가장 오래 머묾 ").append(longest).append("번)");
     if(!rests.isEmpty())head.append(" → ③ 지치면 ").append(join(rests)).append("번 휴식");
     if(starts.isEmpty()&&rests.isEmpty())head.append(" (시작·휴식 구역 자료 없음)");
+    if(!specials.isEmpty())head.append("\n일부 퀘스트는 ").append(join(specials)).append("번에서 시작해요");
+    if(!others.isEmpty())head.append("\n지도는 ").append(m.optString("name")).append(" 기준 · 다른 대상: ").append(android.text.TextUtils.join(", ",others));
     if(stay!=null){JSONObject src=data.optJSONObject("staySource");head.append("\n구역 시간은 평상시 머무는 시간 · 분노하면 짧고 지치면 길어요").append(src==null?"":" · "+src.optString("name"));}
     head.append("\n출현·휴식 구역: ").append(h.has("source")?"일본 MHXX 공략":"MHGU 참고");
     return head.toString();}}
