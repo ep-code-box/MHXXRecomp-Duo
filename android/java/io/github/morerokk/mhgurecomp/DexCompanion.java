@@ -187,11 +187,32 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         }
         Panel(Context c, Display d) { super(c, d); }
         private boolean embedded, released;
+        private boolean textEditing;
+        private void textEditing(boolean editing){
+            if(textEditing==editing)return;textEditing=editing;
+            if(embedded&&root.getParent() instanceof android.view.ViewGroup)
+                ((android.view.ViewGroup)root.getParent()).setDescendantFocusability(editing?android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS:android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if(editing){
+                if(!embedded)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+                if(builder!=null){builder.setFocusableInTouchMode(true);builder.requestFocus();
+                    builder.postDelayed(new Runnable(){public void run(){if(textEditing&&builder!=null&&builder.isShown())ime.showSoftInput(builder,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);}},100);
+                }
+            }else{
+                if(builder!=null){ime.hideSoftInputFromWindow(builder.getWindowToken(),0);builder.clearFocus();}
+                if(!embedded)getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            }
+        }
+        @Override public void onBackPressed(){
+            if(textEditing&&builder!=null){builder.endTextInput();return;}
+            // A secondary-screen back press must not dismiss the persistent companion.
+        }
+
         /** The panel's views without its own window, for the one-screen overlay. */
         android.view.View embed() { embedded = true; create(); ((android.view.ViewGroup)root.getParent()).removeView(root); return root; }
         private boolean alive() { return embedded ? !released : isShowing(); }
         void releaseTouch() { if (battle != null) battle.releaseTouch(); }
-        void release() { released = true; releaseTouch(); if (builder != null) { builder.destroy(); builder = null; } }
+        void release() { released = true; textEditing(false); releaseTouch(); if (builder != null) { builder.destroy(); builder = null; } }
         private float density() { return getContext().getResources().getDisplayMetrics().density; }
         private int dp(float value) { return (int)(value * getContext().getResources().getDisplayMetrics().density + .5f); }
         private LinearLayout column() { LinearLayout l = new LinearLayout(getContext()); l.setOrientation(LinearLayout.VERTICAL); return l; }
@@ -208,7 +229,10 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         }
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // ALT_FOCUSABLE_IM with NOT_FOCUSABLE: the panel takes no focus but the keyboard is layered above it. The Duo
+            // shows the keyboard on the lower screen (ime_show_on_second); without this the panel covered the keyboard the
+            // game's text entries (item set names...) asked for, which then seemed never to appear.
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
             root = column(); root.setBackground(DexWindow.backdrop(density())); root.setPadding(dp(10),dp(8),dp(10),dp(8));
             LinearLayout header = row(); TextView title = text("MHXX  도감",21,gold); title.setTypeface(null,Typeface.BOLD);title.setBackground(DexWindow.title(density()));title.setTextColor(0xff30271b);title.setPadding(dp(48),dp(6),dp(10),dp(6));
@@ -482,7 +506,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             block("핵심 스킬",b.optString("skills"));block("운용 요점",b.optString("play"));block("세팅 조건",b.optString("conditions"));
             content.addView(text("참고: "+b.optString("author")+"\n"+b.optString("source"),10,Color.GRAY));
         }
-        @Override protected void onStop(){if(battle!=null)battle.releaseTouch();if(builder!=null){builder.destroy();builder=null;}super.onStop();}
+        @Override protected void onStop(){textEditing(false);if(battle!=null)battle.releaseTouch();if(builder!=null){builder.destroy();builder=null;}super.onStop();}
         private String shopSelection;
         private boolean shopAuto;
         void shop(String json) {
@@ -508,6 +532,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         }
         private void render() {
             if(content==null)return;
+            if(section!=4&&textEditing&&builder!=null)builder.endTextInput();
             if(showStartup())return;
             for(int i=0;i<navigation.size();i++){
                 boolean selected=(i==0&&section!=4&&section!=5)||(i==1&&section==5)||(i==2&&section==4);
@@ -536,7 +561,7 @@ final class DexCompanion implements DisplayManager.DisplayListener {
             }
             if(section==4){
                 pane.setVisibility(android.view.View.GONE);filters.setVisibility(android.view.View.GONE);
-                if(builder==null){builder=new DexBuilder(getContext(),new DexBuilder.QuestOpener(){public void open(int id){Panel.this.open(id);}});root.addView(builder,new LinearLayout.LayoutParams(-1,0,1));}
+                if(builder==null){builder=new DexBuilder(getContext().createDisplayContext(getDisplay()),new DexBuilder.QuestOpener(){public void open(int id){Panel.this.open(id);}});builder.textFocus(new DexBuilder.TextFocus(){public void change(boolean editing){Panel.this.textEditing(editing);}});root.addView(builder,new LinearLayout.LayoutParams(-1,0,1));}
                 builder.setVisibility(android.view.View.VISIBLE);if(saveSnapshot!=null)builder.inventorySnapshot(saveSnapshot);builder.fieldContext(live,false);builder.shopContext(shopSelection);return;
             }
             pane.setVisibility(android.view.View.VISIBLE);filters.setVisibility(android.view.View.VISIBLE);

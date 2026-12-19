@@ -167,7 +167,9 @@ void textinput_update(void) {
     if (screen != screen_keyboard) {
         if (g_window_on) SDL_StopTextInput(w), g_window_on = false;  // (before the hint changes: a shown keyboard hides)
 #ifdef __ANDROID__
-        SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, screen ? "auto" : "0");
+        // "1", not "auto": a controller reports itself as a keyboard too (Sources KEYBOARD | GAMEPAD: the Duo's own
+        // pad, an Xbox pad), and with "auto" SDL then never showed the on-screen keyboard for the game's text entries.
+        SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, screen ? "1" : "0");
 #else
         if (screen) SDL_ResetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD);  // (SDL's own choice again: Steam's hint, the env)
         else SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");

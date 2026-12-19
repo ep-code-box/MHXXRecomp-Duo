@@ -13,6 +13,20 @@ import java.io.File;
 /** Offline-only builder. The JS bridge can read the app save and open a quest; it cannot write game data. */
 final class DexBuilder extends WebView {
     interface QuestOpener { void open(int id); }
+    interface TextFocus { void change(boolean editing); }
+    private TextFocus textFocus;
+    void textFocus(TextFocus listener){textFocus=listener;}
+    void endTextInput(){
+        evaluateJavascript("document.activeElement&&document.activeElement.blur()",null);
+        if(textFocus!=null)textFocus.change(false);
+    }
+    @Override public boolean onTouchEvent(android.view.MotionEvent event){
+        if(event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN){
+            HitTestResult hit=getHitTestResult();
+            if(hit!=null&&hit.getType()==HitTestResult.EDIT_TEXT_TYPE&&textFocus!=null)textFocus.change(true);
+        }
+        return super.onTouchEvent(event);
+    }
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final QuestOpener opener;
     private volatile boolean stopped;
@@ -36,7 +50,7 @@ final class DexBuilder extends WebView {
         getSettings().setJavaScriptEnabled(true);getSettings().setDomStorageEnabled(true);
         getSettings().setAllowFileAccess(false);getSettings().setAllowContentAccess(false);getSettings().setBlockNetworkLoads(true);
         setBackgroundColor(DexWindow.SCREEN);addJavascriptInterface(new Bridge(),"MHXXBuilder");
-        setWebViewClient(new WebViewClient(){@Override public void onPageFinished(WebView v,String url){new Bridge().refresh();dispatchFieldContext();dispatchShopContext();}});
+        setWebViewClient(new WebViewClient(){@Override public void onPageFinished(WebView v,String url){evaluateJavascript("(function(){if(window.dexTextFocus)return;window.dexTextFocus=true;function sync(){var e=document.activeElement;MHXXBuilder.textEditing(!!e&&(e.tagName==='INPUT'||e.tagName==='TEXTAREA'||e.isContentEditable));}document.addEventListener('focusin',sync);document.addEventListener('focusout',function(){setTimeout(sync,0);});})()",null);new Bridge().refresh();dispatchFieldContext();dispatchShopContext();}});
         showNameStatus("게임의 패치 이름표를 불러오는 중이에요…",false);
         loadPatchedBuilder(0);
         ui.postDelayed(inbox,2000);
@@ -96,6 +110,7 @@ final class DexBuilder extends WebView {
     }
     private static String safe(String json){return json.replace("<","\\u003c").replace("\u2028","\\u2028").replace("\u2029","\\u2029");}
     final class Bridge {
+        @JavascriptInterface public void textEditing(final boolean editing){ui.post(new Runnable(){public void run(){if(!stopped&&textFocus!=null)textFocus.change(editing);}});}
         @JavascriptInterface public void reloadNames(){ui.post(new Runnable(){public void run(){if(!stopped){showNameStatus("게임의 패치 이름표를 불러오는 중이에요…",false);loadPatchedBuilder(0);}}});}
         @JavascriptInterface public void refresh(){
             new Thread(new Runnable(){public void run(){
