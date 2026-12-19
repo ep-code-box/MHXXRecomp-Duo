@@ -88,6 +88,7 @@ static void boot(const char *root) {
     title_exit_init();  // (B on the title's Main Menu asks to quit: runtime/hle/title_exit.c)
     questskip_init();  // (R3 after a quest's clear returns at once: runtime/hle/questskip.c)
     atkstep_init();  // (attack windows at high frame rates: runtime/hle/atkstep.c)
+    pushstep_init();  // (hunters and monsters pushed apart on the 30 fps game's updates: runtime/hle/pushstep.c)
     shop_selection_init();
     itemreceipts_init();
     rewardbox_init();  // (A held on the Reward Box: runtime/hle/rewardbox.c)
@@ -96,6 +97,7 @@ static void boot(const char *root) {
     fastload_init();  // (the waits between areas, alone: runtime/hle/fastload.c)
     limiter_init();  // (the frame limiter sleeps instead of turning on the clock, MHGU_SLEEP_LIMITER: runtime/hle/limiter.c)
     shellstep_init();  // (Pierce shots' hit spacing at high frame rates: runtime/hle/shellstep.c)
+    poslock_init();  // (a monster's hold in place ends with its update above 60 fps: runtime/hle/poslock.c)
     emjump_init();  // (Plesioth's hop, Seltas Queen's lift, Uroktor's leap at high frame rates: runtime/hle/emjump.c)
     hatestep_init();  // (monsters' attention scores at high frame rates: runtime/hle/hatestep.c)
     inflate_init();  // (zlib's inflate_fast as host code, for loading: runtime/hle/inflate.c)

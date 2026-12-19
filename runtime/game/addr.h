@@ -51,6 +51,11 @@
 #define A_EMJUMP_FN_MOVE                     0x27c644u  // GU 1.4.0: 0x27d718  (monster): one update's move from its velocity and acceleration
 #define A_EMJUMP_LR_LIFT_MOVE                0x118d4acu  // GU 1.4.0: 0x1198c44  Seltas Queen 7:58, after its move (bl 0x27c644 at 0x118d4a8)
 #define EMJUMP_PORTED (A_EMJUMP_FN_GROUND && A_EMJUMP_LR_HOP_MOVE && A_EMJUMP_FN_MOVE && A_EMJUMP_LR_LIFT_MOVE && A_G_SYSTEM)
+#define A_POSLOCK_FN_HOLD                    0x2bf380u  // GU 1.4.0: 0x2c0644  (monster): monster +0x13a0 = 1 (same code: movw r1, #0x13a0)
+#define POSLOCK_PORTED (A_POSLOCK_FN_HOLD && A_G_SYSTEM)
+#define A_PUSHSTEP_FN_PASS                   0x379b10u  // GU 1.4.0: 0x37c518  (system): the body-push pass, every update
+#define A_PUSHSTEP_FN_CLEAR                  0x379b38u  // GU 1.4.0: 0x37c540  (system): its first part, every character's push cleared
+#define PUSHSTEP_PORTED (A_PUSHSTEP_FN_PASS && A_PUSHSTEP_FN_CLEAR && A_G_SYSTEM)
 
 // ---- runtime/hle/buffcycle.c
 #define BUFFCYCLE_PORTED (A_G_SYSTEM)  // (and its tools/gen.py MHXX_PATCHES)

@@ -173,6 +173,9 @@ MHXX_PATCHES = {
     # (`mov r6, r4` at the start, `ldrh r1, [sb]` where all its paths have met; GU 0x47ca38 / 0x47cc58, from MHGU Recomp e48a4a5)
     ('main', 0x479c7c): (0xE1A06004, '{ extern void combowin_begin(uint32_t); c->r[6] = c->r[4]; combowin_begin(c->r[4]); }'),
     ('main', 0x479e9c): (0xE1D910B0, '{ extern void combowin_end(uint32_t); combowin_end(c->r[4]); c->r[1] = LD16(c->r[9]); }'),
+    # ... and R held back for X or A to join it (MHGU Recomp ac914fc, #557): the hunter's update has just copied the
+    # gameplay word's held, held-before and new-press words into the player (`strh r7, [r6]`, the last of them; GU 0x4a7b68)
+    ('main', 0x4a4ac8): (0xE1C670B0, '{ extern void combowin_pad(uint32_t); ST16(c->r[6], (uint16_t)c->r[7]); combowin_pad(c->r[4]); }'),
     # Town NPC fade and its speech bubble (GU 0x8c2e34 / 0x8c127c; tables 0x8b7d98 / 0x8b61c8: 2500^2, 1800^2)
     ('main', 0x8b7cdc): (0xED924A00, '{ extern float npc_fade_dist2(float); c->v.f[8] = npc_fade_dist2(LDF(c->r[2])); }'),
     ('main', 0x8b611c): (0xED924A00, '{ extern float npc_fade_dist2(float); c->v.f[8] = npc_fade_dist2(LDF(c->r[2])); }'),

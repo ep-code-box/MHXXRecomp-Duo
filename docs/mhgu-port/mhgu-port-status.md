@@ -31,6 +31,12 @@ tools/venv/bin/python tools/duo/gu_port_map.py fb4ce81 b109b1b 4a6a1cb 451306c e
 | e2258fa | 아칸토르 꼬리 휘두르기 회전 | 넣음 (duo.140, emturn.c + gen.py) |
 | 1373663 | 발리스타 상하 조준 속도 | 넣음 (duo.140, ballista.c + gen.py). 마우스 조준 부분은 뺌 |
 | 676a64b | 무피 들고 달리기 속도 | 넣음 (duo.140, plcarry.c + gen.py) |
+| 12a9d8a | 모션 시작 순간 나오는 헌터 공격(대검 모아베기)의 판정을 30fps 자세로 | 넣음 (duo.145, atkstep.c 그대로) |
+| 99ad409 | 60fps 넘으면 몬스터 제자리 고정이 한 업데이트 늦게 끝남 (게릴라 벽 매달리기) | 넣음 (duo.145, poslock.c, 0x2bf380) |
+| a019c00 | 헌터·몬스터 몸 밀어내기를 30fps 업데이트에만 | 넣음 (duo.145, pushstep.c, 0x379b10 / 0x379b38). 디버그 도구(dummy.c, emtrace)는 뺌 |
+| ac914fc | 차지액스 R+X: 높은 프레임에서 R을 X·A 기다리며 잠깐 붙잡음 (#557) | 넣음 (duo.145, combowin.c + gen.py 0x4a4ac8). GU의 가상 WeaponR 비트는 이 포크에 없어 0 |
+| 8a0be76, e1c0cbe, e07d5d3, 7d9007e | 인터프리터·후크 찾기 빠르게 | 보류: 듀오는 GPU 한계라 체감 적음 |
+| b9af54e, b102145, 669581b, 461affb, 20e7a52 | 다른 GPU·스팀덱, VSync 방식 추가, 최소화 복구 | 안 함: 듀오와 무관하거나 옵션만 늘어남 |
 | 4a6a1cb, 451306c | 몬스터 경계 게이지, 도도부랑고 회전 | 원본 MHXX에 이미 있음 (e53f3da) |
 | e48a4a5, 3df19ba | 세 버튼 입력, 콤보 남은 버튼 | 원본 MHXX에 이미 있음 (8471135) |
 | 0e4e158 | 컷인 카메라 | 원본 MHXX에 이미 있음 (e17e90b) |
@@ -39,3 +45,4 @@ tools/venv/bin/python tools/duo/gu_port_map.py fb4ce81 b109b1b 4a6a1cb 451306c e
 | f461327, 16148eb, 63228e0 | 쓰기 추적 | 안 함: 이 포크는 자체 mprotect 방식 |
 | c0c33f2, 7920f93 | 로딩 | 안 함: 기기에서 목록 0.2초, 캐시 이미 있음 |
 | eba0be8 | 드라이버 호환 모드 (인텔 UHD의 "vkQueueSubmit failed: -4") | 안 함: 듀오에선 그 오류가 없고, 켜면 ASTC를 CPU가 풀어 느려짐. MHXX에서도 같은 제보가 나오면 PC용으로 다시 검토 |
+| (2026-12-19 확인) | MHGU master ac914fc(12-18)까지 살펴봄 | |
