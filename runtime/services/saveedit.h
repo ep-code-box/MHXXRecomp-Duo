@@ -26,6 +26,12 @@ int saveedit_charm_slots(int src, int first, int v1, int second, int v2, int kin
 // Writes into the save (title screen only), after a backup; msg: what happened, in the menu's words.
 bool saveedit_add_charm(int src, int first, int v1, int second, int v2, int slots, char *msg, int size);
 bool saveedit_add_dlc_palicos(char *msg, int size);
+// The distribution Palicoes of bonus/DLC_CATS.js (SilverJolteon's Save Manager data, put there by the player)
+#define SPECIAL_SLOTS_MAX 50
+int saveedit_dist_count(void);  // 0: no file
+bool saveedit_dist_info(int i, char *name, int nsize, int *type, char *own, int osize, int *number);
+int saveedit_dist_listed(uint8_t numbers[SPECIAL_SLOTS_MAX], int *free_places, bool hired[256]);  // -1: not in the game
+bool saveedit_dist_change(const int *which, int n, bool take, char *msg, int size);  // into / out of the special hire list, in the game
 int saveedit_dlc_palicos_broken(void);                 // DLCn Palicoes with more than 10 skills (-1 no save)
 bool saveedit_dlc_palicos_repair(char *msg, int size);  // their skills shared out again, 8 each (title only)
 int saveedit_dlc_palicos_present(void);  // -1 unknown (no save), else how many DLCn Palicoes the save has

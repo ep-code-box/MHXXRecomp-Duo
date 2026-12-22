@@ -13,13 +13,12 @@ final class DexFieldGuide {
  // to. Null: nothing known.
  String weakness(JSONObject q,JSONObject save){
   if(q==null)return null;
-  JSONObject qm=data.optJSONObject("questMonsters");JSONArray ids=qm==null?null:qm.optJSONArray(""+q.optInt("id"));
   String[] keys={"fire","water","thunder","ice","dragon"},names={"불","물","번개","얼음","용"};
   int cls=save==null?7:save.optInt("cls",7);String hit=(cls==4||cls==6||cls==10)?"shot":(cls==2||cls==12)?"impact":"cut";
   StringBuilder out=new StringBuilder();Set<Integer> seen=new HashSet<>();
   // the quest's large monsters: only those its own text names (questMonsters). A monster's quest list (MHGU reference)
   // also has monsters that merely live on the ground, which showed weaknesses of monsters the quest doesn't have.
-  List<Integer> all=new ArrayList<>();for(int i=0;ids!=null&&i<ids.length();i++)all.add(ids.optInt(i));
+  List<Integer> all=targetIds(q);
   for(int id:all){if(seen.size()>=6)break;
    JSONObject m=monsters.get(id);if(m==null||m.optBoolean("small")||!seen.add(id))continue;
    JSONArray meat=m.optJSONArray("hitzones");if(meat==null||meat.length()==0){if(out.length()>0)out.append("\n");out.append(m.optInt("icon",-1)).append("\t").append(m.optString("name")).append("  정보 없음");continue;}
@@ -31,6 +30,15 @@ final class DexFieldGuide {
    if(best!=null)out.append("  ").append(best.optString("part")).append(" ").append(best.optInt(hit));
   }
   return out.length()==0?null:out.toString();
+ }
+ /** Main-goal names only. Match longer variants first so e.g. a deviant is not its base species. */
+ List<Integer> targetIds(JSONObject q){
+  List<Integer> out=new ArrayList<>();if(q==null)return out;
+  String goal=q.optString("goal").replaceAll("\\s+","");
+  List<JSONObject> ordered=new ArrayList<>(monsters.values());
+  Collections.sort(ordered,new Comparator<JSONObject>(){public int compare(JSONObject a,JSONObject b){return Integer.compare(b.optString("name").length(),a.optString("name").length());}});
+  for(JSONObject m:ordered){String name=m.optString("name").replaceAll("\\s+","");if(name.isEmpty()||!goal.contains(name))continue;out.add(m.optInt("id"));goal=goal.replace(name," ");}
+  return out;
  }
  static DexFieldGuide load(Context c)throws Exception {
   int id=c.getResources().getIdentifier("dex_field","raw",c.getPackageName());
@@ -69,7 +77,7 @@ final class DexFieldGuide {
   for(int i=0;i<order.size();i++){String a=order.get(i);boolean top=i<3;
    marks.add(new DexMapView.Mark(a,top?DexMapView.START:DexMapView.GOAL,best.get(a)[0]+"pt"));
    if(top){if(i>0)head.append(" · ");head.append(a).append("번 ").append(what.get(a)).append(" ").append(best.get(a)[0]).append("pt");}}
-  return head.append("\n금색 = 가장 비싼 3곳 · 포인트는 판매가 기준(게임에서 확인 필요) · 채집 자료: MHGU 참고").toString();
+  return head.append("\n금색 = 가장 비싼 3곳 · 포인트는 판매가 기준(게임에서 확인 필요) · 채집 확률: 게임 파일").toString();
  }
  /** A delivery quest (its goal names items to bring back), whose map opens on gathering. */
  static boolean isDelivery(JSONObject q){return q.optString("goal").contains("납품");}
@@ -102,9 +110,10 @@ final class DexFieldGuide {
   int loc=questLocation(q);if(loc==0)return null;
   int small=smallTarget(q);
   // several small species together ("A와 B / 합계 N마리"): every one the goal names, on one map
-  if(small==0&&q.optString("goal").contains("마리")){JSONArray all=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
+  if(small==0&&q.optString("goal").contains("마리")){List<Integer> all=targetIds(q);
+   boolean large=false;for(int id:all)if(!monsters.get(id).optBoolean("small"))large=true;
    Map<String,Integer> at=new TreeMap<>(new Comparator<String>(){public int compare(String a,String b){return Integer.parseInt(a)-Integer.parseInt(b);}});StringBuilder who=new StringBuilder();
-   for(int i=0;all!=null&&i<all.length();i++){JSONObject mon=monsters.get(all.optInt(i));if(mon==null||!mon.optBoolean("small")||!q.optString("goal").contains(mon.optString("name")))continue;
+   for(int id:all){JSONObject mon=monsters.get(id);if(large||mon==null||!mon.optBoolean("small"))continue;
     Map<String,Integer> here=smallAreas(q,mon.optInt("id"));if(here.isEmpty())continue;if(who.length()>0)who.append("·");who.append(mon.optString("name"));
     for(Map.Entry<String,Integer> e:here.entrySet())at.put(e.getKey(),(at.containsKey(e.getKey())?at.get(e.getKey()):0)+e.getValue());}
    if(!at.isEmpty()){for(Map.Entry<String,Integer> e:at.entrySet())marks.add(new DexMapView.Mark(e.getKey(),DexMapView.MOVE,e.getValue()+"마리"));
@@ -112,12 +121,11 @@ final class DexFieldGuide {
   if(small>0){Map<String,Integer> at=smallAreas(q,small);if(at.isEmpty())return monsters.get(small).optString("name")+": 이 퀘스트의 배치 자료가 없어요.";
    for(Map.Entry<String,Integer> e:at.entrySet())marks.add(new DexMapView.Mark(e.getKey(),DexMapView.MOVE,e.getValue()+"마리"));
    return monsters.get(small).optString("name")+": "+join(new LinkedHashSet<>(toInts(at.keySet())))+"번 구역에 나와요 · 숫자는 처음 배치된 마릿수\n배치: 게임 퀘스트 데이터 · 잡은 뒤 다시 나오는 수는 달라요";}
-  JSONArray found=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
-  // the goal's own target first (the list is in text order, so an intruder in the goal line could come first)
-  List<Integer> ids=new ArrayList<>(),later=new ArrayList<>();
-  for(int i=0;found!=null&&i<found.length();i++){JSONObject m=monsters.get(found.optInt(i));if(m==null||m.optBoolean("small"))continue;(q.optString("goal").contains(m.optString("name"))?ids:later).add(m.optInt("id"));}
+  // Only main targets: a missing habitat must never select an incidental monster.
+  List<Integer> ids=new ArrayList<>();
+  for(int id:targetIds(q)){JSONObject m=monsters.get(id);if(m!=null&&!m.optBoolean("small"))ids.add(id);}
   List<String> others=new ArrayList<>();for(int i=1;i<ids.size();i++)others.add(monsters.get(ids.get(i)).optString("name"));
-  ids.addAll(later);
+
   for(int id:ids){JSONObject m=monsters.get(id);JSONArray habitats=m.optJSONArray("habitats");
    for(int j=0;habitats!=null&&j<habitats.length();j++){JSONObject h=habitats.getJSONObject(j);if(baseLocation(h.optInt("location"))!=baseLocation(loc))continue;
     JSONArray start=h.optJSONArray("start"),move=h.optJSONArray("move"),rest=h.optJSONArray("rest"),special=h.optJSONArray("specificStart");JSONObject stay=h.optJSONObject("stay");
@@ -172,12 +180,12 @@ final class DexFieldGuide {
   if(found.length()>0)head.append(delivery?"납품 ":"★ 추적 소재 ").append(found).append(": 분홍 구역 · %는 그 채집 포인트에서 나올 확률");
   if(none.length()>0){if(head.length()>0)head.append("\n");head.append(none).append(": 이 지역·등급에서는 채집으로 안 나와요");}
   if(!delivery&&found.length()==0)return null;  // nothing tracked comes from here: no button
-  return head.append("\n채집 자료: MHGU 참고").toString();
+  return head.append("\n채집 확률: 게임 파일").toString();
  }
 
  String briefing(JSONObject q,JSONObject save,String tracked)throws Exception {
-  JSONArray ids=data.getJSONObject("questMonsters").optJSONArray(""+q.optInt("id"));
-  if(ids==null||ids.length()==0)return "이 퀘스트의 몬스터 연결 자료가 없어요. 지역 채집은 상세 화면에서 볼 수 있어요.";
+  List<Integer> targets=targetIds(q);JSONArray ids=new JSONArray();for(int id:targets)ids.put(id);
+  if(ids.length()==0)return "메인 목표의 사냥 대상 정보가 없어요. 지역 채집은 상세 화면에서 볼 수 있어요.";
   int cls=save==null?7:save.optInt("cls",7);String hit=(cls==4||cls==6||cls==10)?"shot":(cls==2||cls==12)?"impact":"cut";
   String hitLabel=hit.equals("shot")?"탄":hit.equals("impact")?"타격":"절단";
   String place=q.optString("stage").split("・")[0];StringBuilder out=new StringBuilder();HashSet<Integer> present=new HashSet<>();
@@ -213,8 +221,8 @@ final class DexFieldGuide {
   JSONArray goals=new JSONArray(tracked);JSONObject drops=data.getJSONObject("drops");
   for(int i=0;i<goals.length();i++){
    JSONArray rows=drops.optJSONArray(""+goals.optInt(i));ArrayList<JSONObject> eligible=new ArrayList<>();
-   for(int j=0;rows!=null&&j<rows.length();j++){JSONObject r=rows.getJSONObject(j);if(present.contains(r.optInt("monster"))&&rank(q).equals(r.optString("rank"))&&r.has("source"))eligible.add(r);}
-   if(!eligible.isEmpty()){JSONObject best=eligible.get(0);for(JSONObject r:eligible)if(r.optInt("chance")>best.optInt("chance"))best=r;
+   for(int j=0;rows!=null&&j<rows.length();j++){JSONObject r=rows.getJSONObject(j);if(present.contains(r.optInt("monster"))&&rank(q).equals(r.optString("rank"))&&!r.optString("condition").matches(".*(유실물|난입|동반자|Shiny|Invader|Meowster).*"))eligible.add(r);}  // (what the hunt surely gives, not luck)
+   if(!eligible.isEmpty()){JSONObject best=eligible.get(0);for(JSONObject r:eligible)if(r.optInt("chance")*r.optInt("quantity")*r.optInt("times",1)>best.optInt("chance")*best.optInt("quantity")*best.optInt("times",1))best=r;
     out.append("\n\n추적 소재 ").append(data.optJSONObject("itemNames")==null?"#"+goals.optInt(i):data.optJSONObject("itemNames").optString(""+goals.optInt(i),"#"+goals.optInt(i))).append(": ").append(best.optString("condition")).append(" · ").append(best.optInt("quantity")).append("개 · 보상표 ").append(best.optInt("chance")).append("%");}
   }
   return out.append("\n\n구역은 고정 이동 순서가 아니에요. 확률은 보상표 1회 추첨 기준이며 전체 획득률이 아니에요.").toString();

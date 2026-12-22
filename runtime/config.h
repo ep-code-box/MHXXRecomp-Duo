@@ -110,6 +110,8 @@ typedef struct {
     int updates;              // [Application] Updates: UPDATES_*, read by the launcher (tools/launcher/update.cpp), not the game
     int shader_prewarm;       // [Performance] ShaderPrewarm: translate the game's shaders at start-up (nvn/vulkan/exec.c)
     float draw_distance;      // [Graphics] DrawDistance: town NPCs' fade distance factor, 0 no limit (config.c npc_fade_dist2)
+    int grass_see_through;    // [Graphics] GrassSeeThrough: grass nearer the camera than this (game units) is thinned to a
+                              // see-through stipple (nvn/vulkan/exec.c see_through, maxwell translate.c); 0 off
     int mute_in_background;   // [Audio] MuteInBackground: no sound while the window is not focused (config_audio_gain)
     int voice_mode;           // [Voice] VoiceChat: 0 Off (the microphone closed), 1 Always, 2 PushToTalk (config_voice_mode)
     char talk_key[32];        // [Voice] TalkKey: push to talk on the keyboard, by SDL's key name ("": none)
@@ -228,6 +230,7 @@ float config_live_fps(void);
 float config_live_fov(void);
 float config_live_mouse_sensitivity(void);
 float config_live_draw_distance(void);
+int config_live_grass_see_through(void);
 int config_live_fxaa(void);
 int config_live_msaa(void);
 int config_live_vsync(void);

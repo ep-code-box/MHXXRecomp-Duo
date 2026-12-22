@@ -19,6 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$py" tools/build_dex_data.py --romfs "$romfs" --patch-romfs "$patch" --output "$tmp/dex_quests.json"
 "$py" tools/build_dex_equipment.py --romfs "$romfs" --patch "$patch" --quests "$tmp/dex_quests.json" --output "$tmp/dex_equipment.json"
 "$py" tools/build_dex_field.py --romfs "$romfs" --patch "$patch" --database "$db" --quests "$tmp/dex_quests.json" --output "$tmp/dex_field.json"
+"$py" tools/import_game_rewards.py --romfs "$romfs" --database "$db" --input "$tmp/dex_field.json" --output "$tmp/dex_field.json"
 "$py" tools/add_dex_game_text.py --romfs "$romfs" --quests "$tmp/dex_quests.json" --equipment "$tmp/dex_equipment.json" --input "$tmp/dex_field.json" --output "$tmp/dex_field.json"
 "$py" tools/add_dex_mhgu_combat.py --db "$db" --input "$tmp/dex_field.json" --output "$tmp/dex_field.json"
 "$py" tools/add_dex_stay.py --romfs "$romfs" --input "$tmp/dex_field.json" --output "$tmp/dex_field.json"

@@ -334,6 +334,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(update_notice);
     SAME(shader_prewarm);
     SAME(draw_distance);
+    SAME(grass_see_through);
     SAME(smooth_gradients);
     SAME(anisotropy);
     SAME(texture_dump);
@@ -956,6 +957,7 @@ void reset_section() {
         c.background_fps = f.background_fps;
         c.shader_prewarm = f.shader_prewarm;
         c.draw_distance = f.draw_distance;
+        c.grass_see_through = f.grass_see_through;
         c.smooth_gradients = f.smooth_gradients;
         c.anisotropy = f.anisotropy;
         c.texture_dump = f.texture_dump;
@@ -1234,6 +1236,81 @@ std::vector<int> skill_values(const SaveEditSkill &k) {
         if (i) v.push_back(i);
     return v;
 }
+// The distribution Palicoes (bonus/DLC_CATS.js, services/saveedit.c), by support type for Palico expeditions: a
+// type opens to its Palicoes, each picked or not, then the picked ones go into the special hire list
+std::set<int> dist_pick;
+int dist_open = -1;
+void dist_rows(std::vector<Row> &r, bool live) {
+    static const char *TYPES[8] = {"카리스마", "파이트", "가드", "어시스트", "회복", "폭탄", "수집", "야수"};
+    header(r, "tools.dist", "배포 냥이 (몬냥대용, 경향별)");
+    int n = saveedit_dist_count();
+    if (n <= 0) {
+        action(r, "tools.dist.none", "배포 냥이 데이터가 없어요 (bonus 폴더의 DLC_CATS.js)", []() {}, false);
+        r.back().help = "SilverJolteon의 MHXX/MHGU Save Manager(silverjolteon.github.io/MHGU/save-manager)의 scripts/DLC_CATS.js를 "
+                        "게임 폴더의 bonus 폴더에 두면 그 안의 일본판 배포 냥이를 여기서 고를 수 있어요.";
+        return;
+    }
+    struct Cat { int i, type, number; std::string name, own; };
+    static std::vector<Cat> cats;
+    if ((int)cats.size() != n) {
+        cats.clear();
+        for (int i = 0; i < n; i++) {
+            char name[96], own[256];
+            int type = 0, number = 0;
+            if (saveedit_dist_info(i, name, sizeof name, &type, own, sizeof own, &number)) cats.push_back({i, type, number, name, own});
+        }
+    }
+    uint8_t listed[SPECIAL_SLOTS_MAX];
+    bool hired[256] = {};
+    int free_places = 0, nlisted = saveedit_dist_listed(listed, &free_places, hired);
+    auto in_list = [&](int number) {
+        for (int k = 0; k < nlisted; k++)
+            if (listed[k] == number) return true;
+        return false;
+    };
+    for (int t = 0; t < 8; t++) {
+        int count = 0, picked = 0;
+        for (auto &c : cats)
+            if (c.type == t) count++, picked += dist_pick.count(c.i);
+        if (!count) continue;
+        bool open = dist_open == t;
+        action(r, fmt("tools.dist.t%d", t), fmt("%s %s (%d마리%s)", open ? "-" : "+", TYPES[t], count,
+                                                 picked ? fmt(", %d 고름", picked).c_str() : ""),
+               [t]() { dist_open = dist_open == t ? -1 : t; });
+        if (!open) continue;
+        action(r, fmt("tools.dist.all%d", t), picked == count ? "   이 경향 전부 풀기" : "   이 경향 전부 고르기", [t, picked, count]() {
+            for (auto &c : cats)
+                if (c.type == t) {
+                    if (picked == count) dist_pick.erase(c.i);
+                    else dist_pick.insert(c.i);
+                }
+        });
+        for (auto &c : cats) {
+            if (c.type != t) continue;
+            int i = c.i;
+            std::string line = fmt("   [%s] %s", dist_pick.count(i) ? "O" : " ", c.name.c_str());
+            if (!c.own.empty()) line += " · " + c.own;
+            if (hired[c.number]) line += " (고용함)";
+            else if (in_list(c.number)) line += " (목록에 있음)";
+            action(r, fmt("tools.dist.c%d", i), line, [i]() {
+                if (!dist_pick.erase(i)) dist_pick.insert(i);
+            });
+        }
+    }
+    int picks = (int)dist_pick.size();
+    auto change = [](bool take) {
+        std::vector<int> which(dist_pick.begin(), dist_pick.end());
+        char msg[512];
+        if (saveedit_dist_change(which.data(), (int)which.size(), take, msg, sizeof msg)) dist_pick.clear();
+        tool_message = msg;
+    };
+    action(r, "tools.dist.add", nlisted >= 0 ? fmt("고른 냥이 %d마리 특별 고용에 넣기 (빈칸 %d)", picks, free_places) : fmt("고른 냥이 %d마리 특별 고용에 넣기", picks),
+           [change]() { change(false); }, live && picks > 0);
+    r.back().help = "CONTINUE로 들어간 뒤 마을에서 넣으면 바로 특별 고용에 나와요 (저장하면 남아요). 목록은 50칸이고, 고용한 냥이의 칸은 "
+                    "저장한 뒤부터 다시 써요.";
+    action(r, "tools.dist.take", fmt("고른 냥이 %d마리 특별 고용에서 빼기", picks), [change]() { change(true); }, live && picks > 0);
+    r.back().help = "아직 고용하지 않은 냥이를 목록에서 빼서 칸을 비워요. 언제든 다시 넣을 수 있어요.";
+}
 void tool_rows(std::vector<Row> &r) {
     bool ready = saveedit_ready(), title = saveedit_at_title(), live = !title && saveedit_in_game();
     if (!ready) {
@@ -1266,6 +1343,7 @@ void tool_rows(std::vector<Row> &r) {
                 tool_message = msg;
             });
     }
+    dist_rows(r, live);
     header(r, "tools.charm", tr("Charm (only ones the game can make)"));
     CharmDraft &c = charm;
     const SaveEditSkill *one = nullptr, *two = nullptr;
@@ -1759,6 +1837,9 @@ std::vector<Row> main_rows() {
                ini("DrawDistance"));
         if (c.draw_distance == 0)
             r.back().value = tr("No limit");
+        add_choice(r, "grass", "See-through grass", c.grass_see_through > 0, {tr("Off"), tr("On")},
+                   [](int v) { s.draft.grass_see_through = v ? 1200 : 0; }, ini("GrassSeeThrough"));
+        r.back().help = tr("Grass and leaves near the camera are thinned out, so the hunter and the monster show through. Off: the game's own grass.");
         add_choice(r, "aniso", "Anisotropic filtering", c.anisotropy, {tr("Game"), "2x", "4x", "8x", "16x"},
                    [](int v) { s.draft.anisotropy = v; }, ini("Anisotropy"));
         add_bool(r, "smooth", "Smooth gradients", &c.smooth_gradients, ini("SmoothGradients"));

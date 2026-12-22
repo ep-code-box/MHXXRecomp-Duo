@@ -1,7 +1,14 @@
 'use strict';
 function fieldBaseLocation(id){return id>=101&&id<=104?id-100:id;}
+function questTargetIds(data,q){
+ let goal=(q?.goal||'').replace(/\s+/g,'');const ids=[];
+ for(const m of data.monsters.slice().sort((a,b)=>b.name.length-a.name.length)){const name=m.name.replace(/\s+/g,'');if(!name||!goal.includes(name))continue;ids.push(m.id);goal=goal.split(name).join(' ');}
+ return ids;
+}
 function fieldIndex(data){return {monsters:Object.fromEntries(data.monsters.map(m=>[m.id,m])),locations:Object.fromEntries(data.locations.map(l=>[l.id,l]))};}
 function questFieldRank(q){if(!q)return 'all';return q.stars>=11?'G':((Math.floor(q.id/10000)%10===1||q.category?.includes('집회소'))?(q.stars>=4?'HR':'LR'):(q.stars>=7?'HR':'LR'));}
+// A quest's rank and stars as the game names them: 하위 ★3, 상위 ★8, G★2 (G rank's stars are kept as 11..14).
+function questRankLabel(q){const r=questFieldRank(q);return r==='G'?'G★'+(q.stars-10):fieldRank(r)+' ★'+q.stars;}
 function fieldRank(rank){return ({LR:'하위',HR:'상위',G:'G급'})[rank]||rank;}
 function fieldRankAllowed(rank,limit){return limit==='all'||rank===limit;}
 function fieldCondition(text){
@@ -19,4 +26,29 @@ function fieldCondition(text){
 }
 function fieldGatherRows(data,id,rank='all'){return (data.gathering[id]||[]).filter(x=>fieldRankAllowed(x.rank,rank)).slice().sort((a,b)=>(b.chance||0)-(a.chance||0)||a.location-b.location);}
 function fieldDropRows(data,id,rank='all'){return (data.drops[id]||[]).filter(x=>fieldRankAllowed(x.rank,rank)).slice().sort((a,b)=>(b.chance||0)-(a.chance||0)||a.monster-b.monster);}
-if(typeof module!=='undefined')module.exports={fieldIndex,fieldBaseLocation,questFieldRank,fieldRank,fieldRankAllowed,fieldCondition,fieldGatherRows,fieldDropRows};
+// The easiest places for an item, best first: {kind, score: about how many a hunt / a round of the ground gives, ...}.
+// A hunt adds up its carves and breaks (a captured one, in place of the body's carves, a draw of the capture list is
+// only named); a ground adds up its fixed points, one draw each. Shinies, invaders and the Palicoes' trips are luck: not
+// counted. ranks: the ranks the save has reached; what they hold comes first.
+// beaten(monster, rank): hunted before; another counts half, a deviant (its permits, by level) a third.
+const FIELD_LUCK=/유실물|난입|동반자/;
+function fieldStage(c){const m=String(c).match(/ ((?:Lv|G)\d\S*)$/);return m?m[1]:'';}
+function bestSources(data,id,ranks=['LR','HR','G'],beaten=()=>true){
+ const out=[],hunts={},grounds={};
+ for(const r of data.drops[id]||[]){const c=fieldCondition(r.condition);if(FIELD_LUCK.test(c))continue;(hunts[r.monster+':'+r.rank]||=[]).push({...r,condition:c});}
+ for(const rows of Object.values(hunts)){
+  const stages=[...new Set(rows.map(r=>fieldStage(r.condition)))];
+  for(const stage of stages.length>1?stages.filter(Boolean):stages){const ways={};let score=0,capture=0;
+   for(const r of rows){const s=fieldStage(r.condition);if(s&&s!==stage)continue;const c=s?r.condition.slice(0,-s.length-1):r.condition,n=r.chance/100*r.quantity*(r.times||1);
+    if(c==='포획')capture+=r.chance;else score+=n;
+    const w=ways[c]||(ways[c]={name:c,chance:0,times:r.times||1,worth:0});w.chance+=r.chance;w.worth+=n;}
+   out.push({kind:'monster',monster:rows[0].monster,rank:rows[0].rank,stage,score:score||capture/100,ways:Object.values(ways).sort((a,b)=>b.worth-a.worth)});}}
+ for(const r of data.gathering[id]||[]){if(!r.fixed)continue;const k=r.location+':'+r.rank,g=grounds[k]||(grounds[k]={kind:'gather',location:r.location,rank:r.rank,score:0,areas:{}});
+  const n=r.chance/100*r.quantity;g.score+=n;const a=g.areas[r.area]||(g.areas[r.area]={area:r.area,site:r.site,chance:0,worth:0});a.worth+=n;if(r.chance>a.chance){a.chance=r.chance;a.site=r.site;}}
+ const day={};for(const g of Object.values(grounds)){const k=fieldBaseLocation(g.location)+':'+g.rank;if(!day[k]||g.score>day[k].score)day[k]={...g,areas:Object.values(g.areas).sort((a,b)=>b.worth-a.worth)};}
+ out.push(...Object.values(day));
+ for(const s of out){s.open=ranks.includes(s.rank);s.ease=s.score*(s.kind!=='monster'?1:s.stage?1/3:beaten(s.monster,s.rank)?1:0.5);}
+ out.sort((a,b)=>b.open-a.open||b.ease-a.ease);
+ const seen=new Set();return out.filter(s=>{const k=s.kind+(s.monster||fieldBaseLocation(s.location));if(seen.has(k))return false;seen.add(k);return true;});  // (one line a monster, a ground)
+}
+if(typeof module!=='undefined')module.exports={bestSources,questTargetIds,questRankLabel,fieldBaseLocation,fieldCondition,fieldDropRows,fieldGatherRows,fieldIndex,fieldRank,fieldRankAllowed,questFieldRank};

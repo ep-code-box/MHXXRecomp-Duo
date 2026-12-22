@@ -54,11 +54,16 @@ static bool to_body(void *ctx, const void *data, size_t size) {
     return true;
 }
 
+// The GitHub repository whose releases this build compares with (MHXX_UPDATE_REPO at build time: the Duo fork's own)
+#ifndef MHXX_UPDATE_REPO
+#define MHXX_UPDATE_REPO "SDK1175/MHXXRecomp"
+#endif
+
 static void check(void) {
     const char *url = getenv("MHXX_UPDATE_API");
     Body b = {0};
     HttpResult r;
-    bool ok = http_get(url && *url ? url : "https://api.github.com/repos/SDK1175/MHXXRecomp/releases/latest",
+    bool ok = http_get(url && *url ? url : "https://api.github.com/repos/" MHXX_UPDATE_REPO "/releases/latest",
                        "application/vnd.github+json", NULL, 5, to_body, &b, &r);
     Release *rel = ok && r.status == 200 ? calloc(1, sizeof *rel) : NULL;
     if (rel && json_release(b.data, b.size, rel) && !rel->draft && !rel->prerelease && newer(rel->tag, g_port_version)) {

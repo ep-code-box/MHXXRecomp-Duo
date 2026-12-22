@@ -1926,6 +1926,19 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         sp(&s, "layout(local_size_x_id = 0, local_size_y_id = 1, local_size_z_id = 2) in;\n");
     }
     sp(&s, "void main() {\n");
+    if (stage == STAGE_FRAGMENT && key && key->grass_fade) {  // (see-through grass near the camera: ShaderKey)
+        // view depth from 1/w; kept: a quarter of the pixels up close, all of them at the distance, by a 4x4 Bayer matrix
+        float d = key->grass_fade * 50.0f;
+        // Thinned pixels are discarded at the end: a texture's mip level comes from the 2x2 block's neighbours, and with
+        // some of them gone before the lookup the GPU took a tiny level (a bush's leaf cards drawn as plain squares). Only
+        // a block thinned whole (b & 3: its lowest of four) goes at once, before any work.
+        sp(&s, "  bool thinned = false;\n"
+               "  { float vz = 1.0f / gl_FragCoord.w, keep = mix(0.2f, 1.0f, clamp((vz - %.1ff) / %.1ff, 0.0f, 1.0f));\n"
+               "    uvec2 q = uvec2(gl_FragCoord.xy) & 3u;\n"
+               "    uint b = ((q.x ^ q.y) & 1u) * 8u + (q.y & 1u) * 4u + (((q.x ^ q.y) >> 1) & 1u) * 2u + ((q.y >> 1) & 1u);\n"
+               "    if ((float(b & 3u) + 0.5f) / 16.0f >= keep) discard;\n"
+               "    thinned = (float(b) + 0.5f) / 16.0f >= keep; }\n", d * 0.5f, d * 0.5f);
+    }
     if (stage == STAGE_VERTEX) {
         sp(&s, "  gl_Position = vec4(0, 0, 0, 1);\n");
         for (int i = 0; i < 32; i++)
@@ -1990,6 +2003,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             else
                 sp(&s, "  if (!(%s)) discard;\n", pass[alpha_func]);
         }
+        if (key && key->grass_fade) sp(&s, "  if (thinned) discard;\n");
         if (c->omap_depth) {
             if (c->reg_used[r + 1]) sp(&s, "  gl_FragDepth = as_f(r%d);\n", r + 1);
             else sp(&s, "  gl_FragDepth = gl_FragCoord.z;\n");

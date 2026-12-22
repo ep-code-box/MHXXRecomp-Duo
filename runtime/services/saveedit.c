@@ -56,6 +56,7 @@ static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
 #ifndef MHGU_NULL_BACKEND
 uint32_t hangulfont_decode(const char *in, char *out, uint32_t size);  // (nvn/vulkan/hangulfont.c)
+uint32_t hangulfont_encode(const char *in, char *out, uint32_t size);
 #endif
 
 // ---- the title screen (hle/title_exit.c tells each frame of the title sequence)
@@ -149,8 +150,8 @@ static struct {
     int nskills[8];
     uint8_t slots[4][21][4];
     int special[MAX_SPECIAL], nspecial;
-    char **trees, *trees_text, **kinds, *kinds_text, **items, *items_text;
-    int ntrees, nkinds, nitems;
+    char **trees, *trees_text, **kinds, *kinds_text, **items, *items_text, **otskl, *otskl_text;
+    int ntrees, nkinds, nitems, notskl;
 } T;
 
 // Fullwidth Latin (ＳＰ, Ｘ) as plain ASCII: the menu's fonts have no fullwidth forms ("??" otherwise)
@@ -252,6 +253,9 @@ bool saveedit_ready(void) {
         free(b);
         b = member(arc, n, "table\\itemData_jpn", &sz);
         T.items = gmd_strings(b, b ? sz : 0, &T.nitems, &T.items_text);
+        free(b);
+        b = member(arc, n, "table\\ot_skl_jpn", &sz);  // (Palico skills: name, description)
+        T.otskl = gmd_strings(b, b ? sz : 0, &T.notskl, &T.otskl_text);
         free(b);
     }
     free(arc);
@@ -450,6 +454,8 @@ static const char *special_plan(uint8_t *list, uint8_t next_id, int *groups_out)
         if (c[0x5F] >= next_id) next_id = (uint8_t)(c[0x5F] + 1);
         if (!tmpl && c[0x5F] >= 100) tmpl = c;
     }
+    if (next_id < 200) next_id = 200;  // (past the real distribution Palicoes' numbers, 100..156: the game hides a
+                                        // special hire entry whose number a hired Palico has)
     int groups = (T.nspecial + PER_CAT - 1) / PER_CAT;
     *groups_out = groups;
     if (!tmpl) return "본뜰 배포 냥이가 특별 고용 목록에 없어요";
@@ -978,4 +984,299 @@ bool saveedit_live_dlc_palicos_repair(char *msg, int size) {
     if (!fixed && !added) { snprintf(msg, size, "DLC 냥이는 이미 다 고쳐져 있어요 (DLC1~DLC%d)", groups); return false; }
     snprintf(msg, size, "DLC 냥이 %d마리 고침%s. 게임에서 저장해야 남아요", fixed, added ? ", 모자란 냥이는 특별 고용 목록에 넣음" : "");
     return true;
+}
+
+// ---- the distribution Palicoes (the ones Capcom's server gave out), for Palico expeditions of every kind. Their
+// records come from a file the player puts in the bonus folder: scripts/DLC_CATS.js of SilverJolteon's MHXX/MHGU Save
+// Manager (silverjolteon.github.io/MHGU/save-manager), its JP_DLC_CAT_DATA (special hire list records, CAT_SIZE
+// bytes, the Japanese game's). This project carries none of that data. The menu (settings_panel.cpp) lists them by
+// support type; the chosen ones go into the special hire list's free places - the hired ones' places too, so any of
+// them can be had again. Title only, and the game reads the list when it starts: a restart shows them.
+static uint8_t (*dist)[CAT_SIZE];
+static int ndist = -1;
+static const char *dist_file(void) {
+    static char path[1200];
+    const char *e = getenv("MHGU_BONUS_DIR");
+    if (e && *e) { snprintf(path, sizeof path, "%s/DLC_CATS.js", e); return path; }
+    snprintf(path, sizeof path, "bonus/DLC_CATS.js");
+    FILE *f = fopen(path, "rb");
+    if (f) { fclose(f); return path; }
+    char user[1100];
+    if (plat_user_dir(user, sizeof user)) snprintf(path, sizeof path, "%s/bonus/DLC_CATS.js", user);
+    return path;
+}
+// The Uint8Array([...]) lists after `name` up to the next `const`: each of CAT_SIZE numbers into out (at most max)
+static int js_records(const char *t, const char *name, uint8_t (*out)[CAT_SIZE], int max) {
+    const char *p = strstr(t, name);
+    if (!p) return 0;
+    p += strlen(name);
+    const char *end = strstr(p, "const ");
+    int n = 0;
+    while (n < max) {
+        const char *a = strstr(p, "Uint8Array(");
+        if (!a || (end && a > end)) break;
+        p = strchr(a, '[');
+        if (!p) break;
+        p++;
+        uint8_t rec[CAT_SIZE];
+        int k = 0;
+        while (*p && *p != ']') {
+            if (*p >= '0' && *p <= '9') {
+                long v = strtol(p, (char **)&p, 0);
+                if (k < CAT_SIZE) rec[k] = (uint8_t)v;
+                k++;
+            } else p++;
+        }
+        if (k == CAT_SIZE) memcpy(out[n++], rec, CAT_SIZE);
+    }
+    return n;
+}
+#if __has_include("dist_cats_builtin.h")
+#include "dist_cats_builtin.h"  // (the personal build: the records built in, no file needed)
+#endif
+int saveedit_dist_count(void) {
+    if (ndist >= 0) return ndist;
+    ndist = 0;
+#ifdef DIST_BUILTIN_N
+    dist = (uint8_t(*)[CAT_SIZE])dist_builtin;
+    ndist = DIST_BUILTIN_N;
+    LOG("[saveedit] %d distribution Palicoes built in\n", ndist);
+    return ndist;
+#endif
+    long n = 0;
+    char *t = (char *)read_file(dist_file(), &n);
+    if (!t) { LOG("[saveedit] no distribution Palicoes: %s not found\n", dist_file()); return 0; }
+    char *z = realloc(t, (size_t)n + 1);
+    if (!z) { free(t); return 0; }
+    t = z, t[n] = 0;
+    dist = calloc(128, CAT_SIZE);
+    ndist = dist ? js_records(t, "JP_DLC_CAT_DATA", dist, 128) : 0;
+    free(t);
+    LOG("[saveedit] %d distribution Palicoes from %s\n", ndist, dist_file());
+    return ndist;
+}
+// Korean names, by distribution number (+0x5F): for the menu and, in the patch's codes, for the Palicoes themselves
+// (only syllables of its 2350, and no longer than the Japanese names: 6)
+static const struct { uint8_t id; const char *ko; } DIST_KO[] = {
+    {100, "포카포카"}, {101, "미케골드"}, {102, "보냐하루미치"}, {103, "오노다냥미치"}, {104, "한마네코지로"},
+    {105, "좀비네코"}, {106, "덴자라스"}, {107, "토라"}, {108, "모르지아냐"}, {109, "해피"}, {110, "넷키"},
+    {111, "폴리탄"}, {112, "냥보"}, {113, "몬클로"}, {114, "유니버"}, {115, "키리미"}, {116, "구데네코"},
+    {117, "발키리"}, {118, "링크"}, {119, "폭스"}, {120, "마리오"}, {121, "너굴"}, {122, "젤다"}, {123, "사무스"},
+    {124, "바하무트"}, {125, "마냐"}, {126, "도데카민"}, {127, "나자브"}, {128, "모자브"}, {129, "카리얀"},
+    {130, "카리무초"}, {131, "냐릭"}, {132, "츠타리누"}, {133, "나나코X"}, {134, "파세루"}, {135, "위시"},
+    {136, "냥마유"}, {137, "케모노오지"}, {138, "ue."}, {139, "소메"}, {140, "ROCK STEP"}, {141, "게터"},
+    {142, "세븐X"}, {143, "이츠자이"}, {144, "스크냐프"}, {145, "유니버XX"}, {146, "긴짱"}, {147, "바미냥"},
+    {148, "숙성육냥"}, {149, "츠타오"}, {150, "냐릭XX"}, {151, "나나코XX"}, {152, "파세루XX"},
+    {153, "조이루"}, {154, "스에촌"}, {155, "톳탄"}, {156, "테치테치"}};
+static const char *dist_ko(uint8_t number) {
+    for (size_t k = 0; k < sizeof DIST_KO / sizeof *DIST_KO; k++)
+        if (DIST_KO[k].id == number) return DIST_KO[k].ko;
+    return NULL;
+}
+// The name field a distribution Palico gets: Korean as the patch's codes, or its Japanese one without the patch
+static void dist_name(const uint8_t *cat, uint8_t out[32]) {
+    memcpy(out, cat, 32);
+#ifndef MHGU_NULL_BACKEND
+    const char *ko = dist_ko(cat[0x5F]);
+    char enc[32] = {0};
+    if (ko && hangulfont_encode(ko, enc, sizeof enc)) {
+        memset(out, 0, 32);
+        memcpy(out, enc, strlen(enc));
+    }
+#endif
+}
+// i: 0..count-1. name, type (support type 0..7: +0x25), the skills of its own (the ones only distribution
+// Palicoes have), its distribution number
+bool saveedit_dist_info(int i, char *name, int nsize, int *type, char *own, int osize, int *number) {
+    if (i < 0 || i >= saveedit_dist_count()) return false;
+    const uint8_t *c = dist[i];
+    const char *ko = dist_ko(c[0x5F]);
+    if (ko) snprintf(name, (size_t)nsize, "%s", ko);
+    else snprintf(name, (size_t)nsize, "배포 %d", c[0x5F]);
+    *type = c[0x25] & 7;
+    *number = c[0x5F];
+    own[0] = 0;
+    int count = c[0x57] <= 12 ? c[0x57] : 12;
+    for (int k = 0; k < count; k++) {
+        int sk = c[0x48 + k];
+        bool special = false;
+        for (int j = 0; j < T.nspecial; j++) special |= T.special[j] == sk;
+        if (!special) continue;
+        size_t len = strlen(own);
+        snprintf(own + len, (size_t)osize - len, "%s%s", len ? ", " : "", text_of(T.otskl, T.notskl, 2 * sk));
+    }
+    return true;
+}
+// The special hire list in the game's memory: SPECIAL_SLOTS Palico objects (POBJ bytes each), all changes to it here.
+// A Palico hired from it stays listed, unmarked, and the game hides every entry whose number (+0x5F) a hired Palico
+// has: such an entry is a free place too.
+// (DISTLIST: tested on the host)
+typedef struct { int added, already, hired, renamed, nofit, removed; } DistCount;
+// a Palico's number; the DLCn ones as they are renumbered (200 on), whether that is done yet or not
+static uint8_t dist_number(const uint8_t *name, uint8_t number) { return is_dlc_name(name) ? (uint8_t)(200 + name[3] - '1') : number; }
+static bool special_free(const uint8_t *o, const bool hired[256]) {
+    return !cat_used(o + POBJ_NAME) || hired[dist_number(o + POBJ_NAME, o[POBJ_DATA + 0x5F])];
+}
+static int special_at(const uint8_t *list, uint8_t number) {
+    for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+        const uint8_t *o = list + POBJ * k;
+        if (cat_used(o + POBJ_NAME) && dist_number(o + POBJ_NAME, o[POBJ_DATA + 0x5F]) == number) return (int)k;
+    }
+    return -1;
+}
+// Each new one is a copy of a listed Palico's object (model), its name and record (0x20..0xff) the chosen one's
+static bool special_put(uint8_t *list, const bool hired[256], const int *which, int n, DistCount *r) {
+    uint8_t *model = NULL;
+    for (uint32_t k = 0; k < SPECIAL_SLOTS && !model; k++)
+        if (cat_used(list + POBJ * k + POBJ_NAME) && list[POBJ * k + POBJ_DATA + 0x5F] >= 100) model = list + POBJ * k;
+    if (!model) return false;
+    uint8_t *obj = malloc(POBJ);
+    if (!obj) return false;
+    memcpy(obj, model, POBJ);
+    for (int w = 0; w < n; w++) {
+        if (which[w] < 0 || which[w] >= ndist) continue;
+        const uint8_t *cat = dist[which[w]];
+        if (hired[cat[0x5F]]) { r->hired++; continue; }
+        uint8_t name[32];
+        dist_name(cat, name);
+        int at = special_at(list, cat[0x5F]);
+        if (at >= 0) {
+            uint8_t *nm = list + POBJ * (uint32_t)at + POBJ_NAME;
+            if (memcmp(nm, name, 32)) memcpy(nm, name, 32), r->renamed++;  // (listed before under its Japanese name)
+            r->already++;
+            continue;
+        }
+        for (uint32_t k = 0; k < SPECIAL_SLOTS && at < 0; k++)
+            if (!cat_used(list + POBJ * k + POBJ_NAME)) at = (int)k;
+        for (uint32_t k = 0; k < SPECIAL_SLOTS && at < 0; k++)
+            if (special_free(list + POBJ * k, hired)) at = (int)k;
+        if (at < 0) { r->nofit++; continue; }
+        uint8_t *o = list + POBJ * (uint32_t)at;
+        memcpy(o, obj, POBJ);
+        memcpy(o + POBJ_NAME, name, 32);
+        memcpy(o + POBJ_DATA + 0x20, cat + 0x20, 0xe0);
+        r->added++;
+    }
+    free(obj);
+    return true;
+}
+// Out of the list, the ones after it moving up (no hole). One Palico always stays: special_put copies it.
+static void special_take(uint8_t *list, const int *which, int n, DistCount *r) {
+    for (int w = 0; w < n; w++) {
+        if (which[w] < 0 || which[w] >= ndist) continue;
+        int at = special_at(list, dist[which[w]][0x5F]), used = 0;
+        for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) used += cat_used(list + POBJ * k + POBJ_NAME);
+        if (at < 0 || used < 2) continue;
+        memmove(list + POBJ * (uint32_t)at, list + POBJ * (uint32_t)(at + 1), POBJ * (SPECIAL_SLOTS - 1 - (uint32_t)at));
+        uint8_t *o = list + POBJ * (SPECIAL_SLOTS - 1);  // (empty already, or the full list's last: emptied)
+        memset(o + POBJ_NAME, 0, 32);
+        memset(o + POBJ_DATA + 0x20, 0, 0xe0);
+        r->removed++;
+    }
+}
+// (DISTLIST end)
+
+static bool special_part_loose(const uint8_t *p, const uint8_t *e, void *arg) {
+    SpecialSearch *q = arg;
+    while (p + 0xe0 <= e && !q->at) {
+        const uint8_t *h = memmem(p, (size_t)(e - p), q->file + 0x20, 0xe0);
+        if (!h) break;
+        uint32_t g = H2G(h) - (POBJ_DATA + 0x20);
+        if (H2G(h) >= POBJ_DATA + 0x20 && committed(g, POBJ * SPECIAL_SLOTS) && !memcmp(G2H(g + POBJ_NAME), q->file, 32)) {
+            bool rows = true;
+            for (uint32_t k = 1; k < SPECIAL_SLOTS && rows; k++) rows = LD32(g + POBJ * k) == LD32(g);
+            if (rows) q->at = g;
+        }
+        p = h + 1;
+    }
+    return !q->at;
+}
+static bool special_rows(uint32_t g) {
+    if (!g || !committed(g, POBJ * SPECIAL_SLOTS) || !LD32(g)) return false;
+    for (uint32_t k = 1; k < SPECIAL_SLOTS; k++)
+        if (LD32(g + POBJ * k) != LD32(g)) return false;
+    return true;
+}
+// The list's guest address (0: not found) and the numbers of the hired Palicoes, as last saved
+static uint32_t special_live(bool hired[256], char *msg, int size) {
+    uint32_t base;
+    uint8_t *s = read_save(&base, msg, size);
+    if (!s) return 0;
+    memset(hired, 0, 256 * sizeof *hired);
+    for (uint32_t i = 0; i < CAT_SLOTS; i++) {
+        const uint8_t *c = s + base + CATS + CAT_SIZE * i;
+        if (cat_used(c) && c[0x5F] >= 100) hired[dist_number(c, c[0x5F])] = true;
+    }
+    if (!special_rows(special_last)) {
+        special_last = 0;
+        SpecialSearch q = {s + 36 + SPECIAL, 0};
+        if (cat_used(q.file)) heap_parts(special_part, &q);
+        // (memory may differ from the file past its first record)
+        if (!q.at && cat_used(q.file)) heap_parts(special_part_loose, &q);
+        special_last = q.at;
+    }
+    free(s);
+    if (!special_last) snprintf(msg, size, "게임 메모리에서 특별 고용 목록을 찾지 못했어요. 게임에서 저장한 뒤 다시 해 주세요");
+    return special_last;
+}
+static uint32_t dist_looked;  // (when saveedit_dist_listed last looked; 0: look again)
+// The distribution numbers listed (shown by the game), the hired ones and the free places, looked at every 2 s at most
+int saveedit_dist_listed(uint8_t numbers[SPECIAL_SLOTS_MAX], int *free_places, bool hired[256]) {
+    static uint8_t last[SPECIAL_SLOTS_MAX];
+    static bool last_hired[256];
+    static int nlast = -1, nfree;
+    uint32_t now = (uint32_t)SDL_GetTicks();
+    if (!saveedit_in_game() || saveedit_at_title()) nlast = -1, nfree = 0, dist_looked = 0;
+    else if (!dist_looked || now - dist_looked > (nlast < 0 ? 10000u : 2000u)) {  // (not found: a search of the heap each time)
+        dist_looked = now | 1, nlast = -1, nfree = 0;
+        char msg[256];
+        uint32_t g = special_live(last_hired, msg, sizeof msg);
+        if (g) {
+            nlast = 0;
+            for (uint32_t k = 0; k < SPECIAL_SLOTS; k++) {
+                const uint8_t *o = G2H(g + POBJ * k);
+                if (special_free(o, last_hired)) nfree++;
+                else if (o[POBJ_DATA + 0x5F] >= 100 && !is_dlc_name(o + POBJ_NAME)) last[nlast++] = o[POBJ_DATA + 0x5F];
+            }
+        }
+    }
+    if (nlast > 0) memcpy(numbers, last, (size_t)nlast);
+    if (nlast >= 0) memcpy(hired, last_hired, sizeof last_hired);
+    *free_places = nfree;
+    return nlast;
+}
+// The chosen ones into the list, or out of it (take), in the game: shown right away, kept by saving
+bool saveedit_dist_change(const int *which, int n, bool take, char *msg, int size) {
+    if (!saveedit_in_game() || saveedit_at_title()) { snprintf(msg, size, "CONTINUE로 들어간 뒤 마을에서 할 수 있어요"); return false; }
+    if (!saveedit_ready() || saveedit_dist_count() <= 0) { snprintf(msg, size, "배포 냥이 데이터를 읽지 못했어요"); return false; }
+    bool hired[256];
+    uint32_t g = special_live(hired, msg, size);
+    if (!g) return false;
+    dist_looked = 0;
+    DistCount r = {0};
+    if (take) {
+        special_take(G2H(g), which, n, &r);
+        LOG("[saveedit] %d distribution Palicoes out of the special hire list in memory\n", r.removed);
+        if (r.removed) snprintf(msg, size, "배포 냥이 %d마리를 특별 고용 목록에서 뺐어요 (저장하면 남아요)", r.removed);
+        else snprintf(msg, size, "고른 냥이는 특별 고용 목록에 없어요");
+        return r.removed > 0;
+    }
+    // The DLCn Palicoes took numbers of real ones (109..114): moved to 200 on, hired and listed alike, or the game
+    // hides the real ones
+    int renumbered = 0;
+    DlcSearch dq = {{0}, 0};
+    heap_parts(dlc_part, &dq);
+    for (int i = 0; i < dq.n; i++) {
+        const uint8_t *nm = G2H(dq.at[i] + POBJ_NAME);
+        uint8_t *c = G2H(dq.at[i] + POBJ_DATA);
+        if (c[0x5F] >= 100 && c[0x5F] < 200) c[0x5F] = dist_number(nm, c[0x5F]), renumbered++;
+    }
+    if (!special_put(G2H(g), hired, which, n, &r)) { snprintf(msg, size, "본뜰 배포 냥이가 특별 고용 목록에 없어요"); return false; }
+    LOG("[saveedit] %d distribution Palicoes into the special hire list in memory (%d there, %d renamed, %d hired, %d no place; %d DLCn renumbered)\n",
+        r.added, r.already, r.renamed, r.hired, r.nofit, renumbered);
+    int len = snprintf(msg, (size_t)size, "특별 고용에 %d마리를 넣었어요 (저장하면 남아요)", r.added);
+    if (r.already && len < size) len += snprintf(msg + len, (size_t)(size - len), " · 이미 목록에 있음 %d", r.already);
+    if (r.hired && len < size) len += snprintf(msg + len, (size_t)(size - len), " · 이미 고용함 %d", r.hired);
+    if (r.nofit && len < size) snprintf(msg + len, (size_t)(size - len), " · 자리가 없어 못 넣음 %d", r.nofit);
+    return r.added + r.renamed + renumbered > 0;
 }

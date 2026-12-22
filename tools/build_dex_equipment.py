@@ -71,7 +71,9 @@ def main(game,patch,questfile,out):
  for cls in classes:
   names=text('weapon%02dMsgData'%cls)[::2];base=r['table\\weapon%02dBaseData'%cls];count=struct.unpack_from('<I',base,4)[0];stride=(len(base)-8)//count
   slots={};level=r['table\\weapon%02dLevelData'%cls];ls=(len(level)-8)//struct.unpack_from('<I',level,4)[0]
-  for row in records(level,ls):slots.setdefault(row[4],{})[row[5]]=row[-1]
+  # the slot count: the last byte of a blade's level row, byte 12 of a bow's, 10 of a bowgun's (checked against MHGenDatabase)
+  si={10:12,4:10,6:10}.get(cls,ls-1)
+  for row in records(level,ls):slots.setdefault(row[4],{})[row[5]]=row[si]
   parents={}
   for row in records(base,stride):
    pid=struct.unpack_from('<I',row)[0]

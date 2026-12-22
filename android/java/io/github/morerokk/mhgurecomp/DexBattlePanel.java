@@ -154,8 +154,13 @@ final class DexBattlePanel extends LinearLayout {
         weakness=new DexWeaknessView(context);leftBody.addView(weakness);
         artsNow=new DexArtsView(context);artsNow.setVisibility(GONE);leftBody.addView(artsNow);
         horn=new DexHornView(context);horn.setVisibility(GONE);leftBody.addView(horn);  // over the map while a horn is ours
-        stageBox=new android.widget.FrameLayout(context);stageBox.setBackground(DexWindow.drawable(DexWindow.PANEL,getResources().getDisplayMetrics().density));
-        stageBox.setPadding(dp(3),dp(3),dp(3),dp(3));stageBox.setVisibility(GONE);leftBody.addView(stageBox);
+        // (edge to edge under the same frame as the game's map, so one takes the other's place without a change of size)
+        stageBox=new android.widget.FrameLayout(context){
+            final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.RectF r=new android.graphics.RectF();
+            @Override protected void dispatchDraw(android.graphics.Canvas c){super.dispatchDraw(c);DexWindow.frame(c,p,r,0,0,getWidth(),getHeight(),getResources().getDisplayMetrics().density);}
+        };
+        DexWindow.watch(stageBox);stageBox.setBackgroundColor(0xff0b0805);stageBox.setVisibility(GONE);leftBody.addView(stageBox);
         stageBox.setOnClickListener(new View.OnClickListener(){public void onClick(View v){stageBox.setVisibility(GONE);paintTab();}});
         stageTab=label("①②③",10,0xfff0c668);stageTab.setTypeface(null,Typeface.BOLD);stageTab.setPadding(dp(6),dp(1),dp(6),dp(1));stageTab.setVisibility(GONE);leftBody.addView(stageTab);
         stageTab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){stageBox.setVisibility(stageBox.getVisibility()==VISIBLE?GONE:VISIBLE);paintTab();}});

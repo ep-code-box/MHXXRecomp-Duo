@@ -54,6 +54,7 @@
     .fsr_animsurf = 1,                                                                              \
     /* [Graphics] */                                                                                \
     .draw_distance = 1.0f,                                                                          \
+    .grass_see_through = 1200,                                                                      \
     .anisotropy = 4,                                                                                \
     .smooth_gradients = 0,                                                                          \
     /* [Performance] */                                                                             \
@@ -229,6 +230,12 @@ static const char DEFAULT_INI[] =
     "; Between 0 and 10\n"
     "; Default: 1.0\n"
     "DrawDistance = 1.0\n"
+    "\n"
+    "; Grass between the camera and the hunter (and around a monster fought there) drawn thinned out, see-through, as\n"
+    "; far as this from the camera (game units; about 100 a metre); the dense grass close up is also the heaviest to\n"
+    "; draw. 0 = the game's own grass\n"
+    "; Default: 1200\n"
+    "GrassSeeThrough = 1200\n"
     "\n"
     "; Anisotropic filtering: keeps the ground, walls and other textures seen at a slant sharp instead of blurred.\n"
     "; The Switch used little or none of it; 16x costs almost nothing on a PC graphics card. Takes effect at the next start\n"
@@ -727,6 +734,7 @@ const ConfigSetting g_settings[] = {
     {"Upscaler", "Reactive", SET_FLOAT, F(fsr_reactive), 0, 0.0f, 1.0f, NULL, NULL, false, ERR_FSR},
     ON_OFF("Upscaler", "AnimSurf", fsr_animsurf, true),
     {"Graphics", "DrawDistance", SET_FLOAT, F(draw_distance), 0, 0.0f, 10.0f, NULL, NULL, false, ERR_DRAW},
+    {"Graphics", "GrassSeeThrough", SET_INT, F(grass_see_through), 0, 0, 12750, NULL, NULL, false, ERR_MISC},
     {"Graphics", "Anisotropy", SET_CHOICE, F(anisotropy), 0, 0, 0, "Game|off|original,2x|2,4x|4,8x|8,16x|16", NULL, true,
      "Invalid anisotropic filtering."},
     ON_OFF("Graphics", "TextureDump", texture_dump, true),

@@ -50,6 +50,8 @@ DEVICE_RENDER_thor-pro  := Auto
 DEVICE_RENDER_thor-max  := Auto
 DEVICE_RENDER_thor-lite := 1280x720
 RENDER_DEFAULT := $(or $(DEVICE_RENDER_$(DEVICE)),Auto)
+# UPDATE_REPO: the GitHub repository whose latest release the update notice compares with (the Duo builds: the Duo fork)
+UPDATE_REPO ?= $(if $(filter duo duo-lite,$(DEVICE)),ep-code-box/MHXXRecomp-Duo,SDK1175/MHXXRecomp)
 ifneq ($(DEVICE),)
 ifeq ($(origin DEVICE_ARCH_$(DEVICE)),undefined)
 $(error unknown DEVICE=$(DEVICE): use duo, duo-lite, thor (thor-base, thor-pro, thor-max) or thor-lite)
@@ -233,6 +235,7 @@ IMGUIFLAGS := -O2 -g -DNDEBUG $(NOPATH) -fvisibility=hidden -DCIMGUI_NO_EXPORT -
 # with the system vulkan-memory-allocator package are unaffected)
 RTFLAGS  := -O2 -g -DNDEBUG $(NOPATH) -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Ithird_party/vk_mem_alloc -I$(IMGUI) $(OSFLAGS) $(LIB_INC)
 RTFLAGS  += -DMHXX_RENDER_DEFAULT='"$(RENDER_DEFAULT)"'
+$(O)/rt/updatecheck.o: RTFLAGS += -DMHXX_UPDATE_REPO='"$(UPDATE_REPO)"'
 # (config.c is rebuilt when the device's default rendering resolution changes)
 $(O)/render.id: FORCE
 	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(RENDER_DEFAULT)' ] || echo '$(RENDER_DEFAULT)' > $@

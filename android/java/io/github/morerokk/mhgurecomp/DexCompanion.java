@@ -401,27 +401,35 @@ final class DexCompanion implements DisplayManager.DisplayListener {
         }
         // the worn gear's free slots filled from the box (DexDecoAdvice), from the last save
         private boolean advice, adviceBusy;
+        private int adviceFocus, adviceRowsFocus=-1;
         private java.util.List<String[]> adviceRows;
         private long adviceStamp;
         private void adviceView(){
             filters.addView(button("돌아가기",new Runnable(){public void run(){advice=false;render();}}));
             filters.addView(button("세이브 갱신",new Runnable(){public void run(){adviceRows=null;refreshSave(true);}}));
+            filters.addView(button("방향: "+DexDecoAdvice.FOCUS[adviceFocus],new Runnable(){public void run(){adviceFocus=(adviceFocus+1)%DexDecoAdvice.FOCUS.length;render();}}));
             if(saveSnapshot==null){block("장비 스킬 추천","저장 기준 정보가 없어요. 게임에서 저장한 뒤 세이브 갱신을 눌러 주세요.");return;}
-            if(adviceRows==null||adviceStamp!=saveStamp){
+            if(adviceRows==null||adviceStamp!=saveStamp||adviceRowsFocus!=adviceFocus){
                 block("장비 스킬 추천","계산하고 있어요…");
                 if(!adviceBusy){
-                    adviceBusy=true;final JSONObject snap=saveSnapshot;final long stamp=saveStamp;
+                    adviceBusy=true;final JSONObject snap=saveSnapshot;final long stamp=saveStamp;final int mode=adviceFocus;
                     new Thread(new Runnable(){public void run(){
                         java.util.List<String[]> rows;
-                        try{rows=DexDecoAdvice.advise(getContext(),snap);}catch(Exception e){rows=new ArrayList<>();rows.add(new String[]{"장비 스킬 추천","계산하지 못했어요: "+e.getMessage()});}
+                        try{rows=DexDecoAdvice.advise(getContext(),snap,mode);}catch(Exception e){rows=new ArrayList<>();rows.add(new String[]{"장비 스킬 추천","계산하지 못했어요: "+e.getMessage()});}
                         final java.util.List<String[]> done=rows;
-                        new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){adviceBusy=false;if(!alive())return;adviceRows=done;adviceStamp=stamp;if(advice)render();}});
+                        new Handler(Looper.getMainLooper()).post(new Runnable(){public void run(){adviceBusy=false;if(!alive())return;adviceRows=done;adviceStamp=stamp;adviceRowsFocus=mode;if(advice)render();}});
                     }}).start();
                 }
                 return;
             }
             for(final String[] r:adviceRows){
                 block(r[0],r[1]);
+                // make it now: the charm (the game's own rules) and the decorations it needs, into the boxes of the game in play
+                final String charm=r.length>3?r[3]:"",need=r.length>2?r[2]:"";
+                if(!charm.isEmpty()||!need.isEmpty())content.addView(button(charm.isEmpty()?"장식주 바로 넣기":"호석"+(need.isEmpty()?"":"·장식주")+" 바로 넣기",new Runnable(){public void run(){
+                    String m;try{m=DexDecoAdvice.make(charm,need);}catch(Throwable e){m="0"+e.getMessage();}
+                    android.widget.Toast.makeText(getContext(),(m.startsWith("1")?"":"넣지 못했어요: ")+m.substring(1)+(m.startsWith("1")?"\n저장하면 세이브에 남아요.":""),android.widget.Toast.LENGTH_LONG).show();
+                }}));
                 if(r.length>2&&!r[2].isEmpty())content.addView(button("☆ 찜에 넣기",new Runnable(){public void run(){
                     try{java.util.LinkedHashMap<Integer,Integer> m=new java.util.LinkedHashMap<>();for(String kv:r[2].split(",")){String[] x=kv.split(":");m.put(Integer.parseInt(x[0]),Integer.parseInt(x[1]));}
                         DexDecoAdvice.wish(getContext(),m);android.widget.Toast.makeText(getContext(),"찜 목록에 보냈어요 (몇 초 뒤 반영)",android.widget.Toast.LENGTH_SHORT).show();

@@ -2424,7 +2424,7 @@ typedef struct {
 static FILE *progcache_f, *progsrc_f;
 static bool progcache_on;
 typedef struct { char magic[8]; uint64_t stamp; } CacheHeader;
-#define CACHE_FORMAT 1  // bump when what a programs.bin / pipelines.bin record means changes here (ProgRec, PipeKey)
+#define CACHE_FORMAT 2  // bump when what a programs.bin / pipelines.bin record means changes here (ProgRec, PipeKey)
 static void pipecache_init(const CacheHeader *hdr);
 static void plist_load(void);
 static void plist_export_finish(void);
@@ -2457,6 +2457,7 @@ static uint64_t prog_content_key(const uint64_t chash[2], const ShaderKey *vkey,
     h = hash_words(h, fkey->rt_kind, sizeof fkey->rt_kind);
     h = hash_words(h, &fkey->alpha_func, 1);
     if (fkey->alpha_coverage) h = hash_words(h, &fkey->alpha_coverage, 1);  // (MSAA variant)
+    if (fkey->grass_fade) h = hash_words(h, &fkey->grass_fade, 1);  // (see-through grass variant)
     return h ? h : 1;
 }
 
@@ -2735,6 +2736,7 @@ static Prog *get_program(NvnProgram *np, ShaderKey *vkey, ShaderKey *fkey) {
     h = hash_words(h, fkey->rt_kind, sizeof fkey->rt_kind);
     h = hash_words(h, &fkey->alpha_func, 1);
     if (fkey->alpha_coverage) h = hash_words(h, &fkey->alpha_coverage, 1);  // (MSAA variant)
+    if (fkey->grass_fade) h = hash_words(h, &fkey->grass_fade, 1);  // (see-through grass variant)
     if (!h) h = 1;
     uint32_t slot = (uint32_t)(h ^ (h >> 31)) & (PROG_TAB - 1);
     while (prog_tab[slot].key && prog_tab[slot].key != h) slot = (slot + 1) & (PROG_TAB - 1);
@@ -3969,6 +3971,46 @@ static uint32_t max_index16(const uint16_t *s, uint32_t n, uint16_t skip) {
 #endif
 }
 
+// See-through grass ([Graphics] GrassSeeThrough): the grass's fragment shaders, by content hash (prog_fs_hash), are
+// drawn with ShaderKey grass_fade. GRASS_FS below; MHXX_GRASS_FS (env.txt: hex hashes, comma-separated) replaces it.
+static const uint64_t GRASS_FS[] = {0};
+static uint64_t grass_fs[32];
+static int grass_nfs = -1;
+static bool is_grass_fs(uint64_t h) {
+    if (grass_nfs < 0) {
+        grass_nfs = 0;
+        const char *e = getenv("MHXX_GRASS_FS");
+        if (e) {
+            while (*e && grass_nfs < 32) {
+                char *end;
+                uint64_t v = strtoull(e, &end, 16);
+                if (end == e) break;
+                if (v) grass_fs[grass_nfs++] = v;
+                e = *end ? end + 1 : end;
+            }
+        } else
+            for (size_t i = 0; i < sizeof GRASS_FS / sizeof *GRASS_FS; i++) if (GRASS_FS[i]) grass_fs[grass_nfs++] = GRASS_FS[i];
+    }
+    for (int i = 0; i < grass_nfs; i++) if (grass_fs[i] == h) return true;
+    return false;
+}
+// Which draws: cut-outs (NVN's alpha test or the shader's own discard: the leaves' depth-only pass is the latter)
+// textured with a stage plant's texture (grasstex.c: by its name in the archives), into the scene's depth target -
+// the render size, both passes, so the stipple matches; shadow maps are other sizes - not blended, not skinned.
+// MHXX_GRASS_FS: those fragment shaders only, instead.
+static bool see_through(Prog *pr) {
+    if (config_live_grass_see_through() <= 0 || !(pr->fkey.alpha_func || pr->fi->uses_discard)) return false;
+    if (grass_nfs < 0) is_grass_fs(0);
+    if (getenv("MHXX_GRASS_FS")) return is_grass_fs(prog_fs_hash(pr));
+    if (!st.ds[0] || !st.rt.depth || st.rt.depth->width != g_render_size[0] || st.rt.depth->height != g_render_size[1] ||
+        (st.rt.ncolor && (st.color_state[0] & 1)) || pr->vi->cbuf_dynamic)
+        return false;
+    for (int i = 0; i < pr->fi->ntex; i++) {
+        NvnTexture *t = shader_texture_object(1, &pr->fi->tex[i]);
+        if (t && t->backend && ((TexBackend *)t->backend)->grass) return true;
+    }
+    return false;
+}
 static void draw(CmdRec *r, bool indexed) {
     if (!st.program) { stat_skipped++; return; }
     ShaderKey vkey = {0}, fkey = {0};
@@ -3981,6 +4023,16 @@ static void draw(CmdRec *r, bool indexed) {
     Prog *pr = get_program(st.program, &vkey, &fkey);
     if (!pr) { stat_skipped++; return; }
     if (!await_build(&pr->state, pr, 0)) { skip_draw(&stat_skip_prog); return; }
+    if (see_through(pr)) {  // (grass and leaves near the camera: see_through)
+        // Not waited for: until the see-through variant is built the plant is drawn as it is (a skipped colour pass
+        // over its depth-only pass showed the leaves black for a moment)
+        int d = config_live_grass_see_through() / 50;
+        ShaderKey fk = fkey;
+        fk.grass_fade = (uint8_t)(d < 1 ? 1 : d > 255 ? 255 : d);
+        Prog *faded = get_program(st.program, &vkey, &fk);
+        if (faded && atomic_load(&faded->state) == 1) pr = faded, fkey = fk;
+        else if (faded) promote(&translate_q, faded), promote(&compile_q, faded);  // (to the front of the queues; no wait)
+    }
     if (fxaa_skipped(pr)) return;
     NvnTexture *movie = movie_picture(pr);
     uint32_t mode = (uint32_t)r->x[0];
@@ -4103,6 +4155,20 @@ static void draw(CmdRec *r, bool indexed) {
     // A movie frame is the whole picture: skipped, the screen showed the pass's black clear for a few frames at the
     // start of the first movie after an update (its pipeline not in cache/pipelines.bin yet, ~2 frames to build). It
     // waits for its pipeline, so the picture before it stays up that long instead.
+    if (fkey.grass_fade && atomic_load(&pp->state) != 1) {  // (see-through plant: its pipeline still building - as it is)
+        ShaderKey fk = fkey;
+        fk.grass_fade = 0;
+        Prog *plain = get_program(st.program, &vkey, &fk);
+        bool c2;
+        Pipe *pp2 = NULL;
+        if (plain && atomic_load(&plain->state) == 1) {
+            PipeKey k2 = k;
+            k2.prog = plain;
+            pp2 = pipe_slot(&k2, &c2);
+            if (pp2 && c2) pp2->t_req = plat_now_ns(), pipecache_store(pp2), run_job(build_pipeline, pp2);
+        }
+        if (atomic_load(&pp->state) != 1 && pp2 && atomic_load(&pp2->state) == 1) pp = pp2, pr = plain, k.prog = plain;
+    }
     if (!await_build(&pp->state, pp, movie ? 2000000000ll : 0)) { skip_draw(&stat_skip_pipe); return; }
     if (ss_need(SS_PIPE, ss.pipe == pp->pipe)) { ss.pipe = pp->pipe; vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe); }
 

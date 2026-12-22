@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "vk.h"
+#include "../../grasstex.h"
 #include "../astc.h"
 #include "../bcn.h"
 
@@ -512,10 +513,17 @@ static void upload_pending(TexBackend *b) {
 
 static uint64_t full_hash_budget, full_hash_budget_frame;
 
+static void match_grass(NvnTexture *t, TexBackend *b) {
+    if (!t->layout.fmt) return;
+    LevelLayout l0 = tegra_level(&t->layout, 0);
+    b->grass = grasstex_match((const uint8_t *)G2H((uint32_t)t->addr) + l0.offset, (uint64_t)l0.wb * l0.hb * t->layout.fmt->bpb, t->width, t->height);
+}
+
 static void upload_texture(NvnTexture *t, TexBackend *b) {
     if (!t->addr || t->target == 10) return;
     uint64_t frame = vk_frame_counter();
     if (b->uploaded && b->checked_frame == frame + 1) return;
+    if (b->grass_pending && grasstex_ready()) b->grass_pending = false, match_grass(t, b);
     if (b->uploaded && !b->dynamic && ((frame + ((uintptr_t)b >> 6)) & 7)) return;  // static ones: every 8th frame
     const FormatInfo *fi = t->layout.fmt;
     if (!fi || !fi->bpb) return;
@@ -546,6 +554,10 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
     if (b->uploaded && h != b->data_hash) b->dynamic = true;
     b->data_hash = h;
     if (!b->uploaded && !b->dynamic) {
+        if (t->target == 1 && !(t->flags & 0x10)) {  // (see-through grass: grasstex.c; off too, the menu turns it on live)
+            b->grass_pending = !grasstex_ready();
+            match_grass(t, b);
+        }
         texpack_first_upload(t, mem, mf.vf, (t->flags & 0x10) != 0);
         if (texpack_replace(t, b, mem, mf.vf, (t->flags & 0x10) != 0)) { b->uploaded = true; return; }
     }

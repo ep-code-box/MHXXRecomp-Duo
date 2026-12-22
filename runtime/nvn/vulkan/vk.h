@@ -128,6 +128,8 @@ typedef struct TexBackend {
     uint32_t width, height, depth, layers, levels, samples;
     VkImageAspectFlags aspect;
     bool gpu_owned, uploaded, dynamic;
+    bool grass;  // a stage plant's texture (grasstex.c): its cut-outs drawn see-through near the camera
+    bool grass_pending;  // uploaded before the plants' names were read: matched once they are
     uint64_t data_hash, sample_hash, checked_frame, full_frame;
     uint32_t wgen;       // page write tracking generation at the last upload check
     bool presented;

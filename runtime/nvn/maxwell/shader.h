@@ -51,6 +51,8 @@ typedef struct {
     uint8_t alpha_coverage; // fragment (GLSL), MSAA: the alpha test (< <= > >=) as sample coverage of this many samples
                             // (gl_SampleMask from how far c0.a is past the reference, over a pixel's alpha change), for
                             // smooth cut-out edges. (In the padding: keys without it hash as before.)
+    uint8_t grass_fade;     // fragment (GLSL): grass nearer the camera than grass_fade * 50 game units thinned to a
+                            // stipple (discarded first thing, so faded pixels cost little). (In the padding, as above.)
 } ShaderKey;
 #define ALPHA_REF_BUFFER_INDEX 22
 

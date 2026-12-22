@@ -7,6 +7,7 @@
 #include "config.h"
 #include "shop_selection.h"
 #include "hle/itembar.h"
+#include "services/saveedit.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -14,6 +15,67 @@
 
 static uint32_t dex_read32(uint32_t address) {
     return address && !(address & 3u) && kernel_mapped(address, 4) ? LD32(address) : 0;
+}
+// The charms the game can make (services/saveedit.c: the appraisal tables), for the companion's gear advice
+// (DexDecoAdvice): per source 0..3, {second-skill percent, n1, tree lo hi x n1, n2, tree lo hi x n2}; NULL when the
+// tables aren't read (not this game's files).
+JNIEXPORT jintArray JNICALL Java_io_github_morerokk_mhgurecomp_DexDecoAdvice_nativeCharmTable(JNIEnv *env, jclass cls, jint src) {
+    (void)cls;
+    if (!saveedit_ready() || src < 0 || src > 3) return NULL;
+    const SaveEditSkill *one = NULL, *two = NULL;
+    int n1 = saveedit_skills(src, 0, &one), n2 = saveedit_skills(src, 1, &two);
+    if (n1 < 0) n1 = 0;
+    if (n2 < 0) n2 = 0;
+    jint *v = malloc(sizeof(jint) * (3 + 3 * (n1 + n2)));
+    if (!v) return NULL;
+    int k = 0;
+    v[k++] = saveedit_second_chance(src), v[k++] = n1;
+    for (int i = 0; i < n1; i++) v[k++] = one[i].tree, v[k++] = one[i].lo, v[k++] = one[i].hi;
+    v[k++] = n2;
+    for (int i = 0; i < n2; i++) v[k++] = two[i].tree, v[k++] = two[i].lo, v[k++] = two[i].hi;
+    jintArray out = (*env)->NewIntArray(env, k);
+    if (out) (*env)->SetIntArrayRegion(env, out, 0, k, v);
+    free(v);
+    return out;
+}
+// The slot counts such a charm can have (bit n: n slots); second < 0: none
+JNIEXPORT jint JNICALL Java_io_github_morerokk_mhgurecomp_DexDecoAdvice_nativeCharmSlots(JNIEnv *env, jclass cls, jint src, jint first, jint v1, jint second, jint v2) {
+    (void)env, (void)cls;
+    int kinds[4];
+    return saveedit_charm_slots(src, first, v1, second, v2, kinds);
+}
+JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexDecoAdvice_nativeCharmSource(JNIEnv *env, jclass cls, jint src) {
+    (void)cls;
+    const char *n = saveedit_source_name(src);
+    return (*env)->NewStringUTF(env, n ? n : "");
+}
+// Into the equipment box of the character in play (as the port menu's Save tools do): "1" + what happened, or "0" + why
+JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexDecoAdvice_nativeCharmAdd(JNIEnv *env, jclass cls, jint src, jint first, jint v1, jint second, jint v2, jint slots) {
+    (void)cls;
+    char msg[256] = "1";
+    bool ok = saveedit_in_game() && saveedit_live_add_charm(src, first, v1, second, v2, slots, msg + 1, sizeof msg - 1);
+    if (!ok) {
+        if (!saveedit_in_game()) snprintf(msg + 1, sizeof msg - 1, "게임 안(마을·집회소)에서만 넣을 수 있어요.");
+        msg[0] = '0';
+    }
+    return (*env)->NewStringUTF(env, msg);
+}
+// Decorations (item ids, counts) into the item box of the character in play: "1"/"0" + the message, as nativeCharmAdd
+JNIEXPORT jstring JNICALL Java_io_github_morerokk_mhgurecomp_DexDecoAdvice_nativeItemsAdd(JNIEnv *env, jclass cls, jintArray jids, jintArray jcounts) {
+    (void)cls;
+    char msg[256] = "1";
+    jsize n = jids ? (*env)->GetArrayLength(env, jids) : 0;
+    jint *ids = n ? (*env)->GetIntArrayElements(env, jids, NULL) : NULL, *counts = n ? (*env)->GetIntArrayElements(env, jcounts, NULL) : NULL;
+    int a[64], b[64], m = 0;
+    for (jsize i = 0; ids && counts && i < n && m < 64; i++) a[m] = ids[i], b[m] = counts[i], m++;
+    if (ids) (*env)->ReleaseIntArrayElements(env, jids, ids, JNI_ABORT);
+    if (counts) (*env)->ReleaseIntArrayElements(env, jcounts, counts, JNI_ABORT);
+    bool ok = m && saveedit_in_game() && saveedit_live_add_items(a, b, m, msg + 1, sizeof msg - 1);
+    if (!ok) {
+        if (!saveedit_in_game()) snprintf(msg + 1, sizeof msg - 1, "게임 안(마을·집회소)에서만 넣을 수 있어요.");
+        msg[0] = '0';
+    }
+    return (*env)->NewStringUTF(env, msg);
 }
 static uint32_t dex_quest_id(uint32_t id) { return id && id < 10000000u ? id : 0; }
 JNIEXPORT jlong JNICALL Java_io_github_morerokk_mhgurecomp_MHGUActivity_nativeDexQuest(JNIEnv *env, jclass cls) {
