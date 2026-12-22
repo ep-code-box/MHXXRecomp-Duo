@@ -1032,7 +1032,7 @@ static int js_records(const char *t, const char *name, uint8_t (*out)[CAT_SIZE],
     return n;
 }
 #if __has_include("dist_cats_builtin.h")
-#include "dist_cats_builtin.h"  // (the personal build: the records built in, no file needed)
+#include "dist_cats_builtin.h"  // (the records built in, no file needed)
 #endif
 int saveedit_dist_count(void) {
     if (ndist >= 0) return ndist;
