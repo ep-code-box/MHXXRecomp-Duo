@@ -52,6 +52,7 @@
     .fsr_objmotion = 1,                                                                             \
     .fsr_reactive = 0.9f,                                                                           \
     .fsr_animsurf = 1,                                                                              \
+    .upscaler_method = UPSCALER_FSR3,                                                               \
     /* [Graphics] */                                                                                \
     .draw_distance = 1.0f,                                                                          \
     .grass_see_through = 1200,                                                                      \
@@ -120,6 +121,8 @@
     .menu_scale = 100,                                                                              \
     .updates = UPDATES_ASK,                                                                         \
     .save_location = "",                                                                            \
+    .backups_on = 1,                                                                                \
+    .save_backups = 10,                                                                             \
 
 char g_gpu_name[128];
 uint64_t g_gpu_vram;
@@ -197,9 +200,14 @@ static const char DEFAULT_INI[] =
     "FXAAMode = Original\n"
     "\n"
     "[Upscaler]\n"
-    "; FSR temporal upscaling\n"
+    "; Temporal upscaling\n"
     "; Default: Off\n"
     "FSR = Off\n"
+    "\n"
+    "; Temporal upscaler to use when FSR is On.\n"
+    "; FSR3 (AMD FSR 3.1), SGSR2 (Qualcomm Snapdragon GSR 2, the mobile 2-pass variant)\n"
+    "; Default: FSR3\n"
+    "Method = FSR3\n"
     "\n"
     "; FSR quality\n"
     "; NativeAA, Quality, Balanced, Performance, UltraPerformance\n"
@@ -282,7 +290,10 @@ static const char DEFAULT_INI[] =
     "; Default: 60\n"
     "FPS = 60\n"
     "\n"
-    "; VSync\n"
+    "; VSync. Off: least delay, but the picture can tear. For FPS above your refresh rate.\n"
+    "; On (Low latency): no tearing; may stutter when FPS equals your refresh rate.\n"
+    "; Smooth: steadiest when FPS equals your refresh rate; one frame more delay.\n"
+    "; Default: On (Low latency)\n"
     "VSync = On\n"
     "\n"
     "; Frame rate while the game's window is in the background (another program in front): the graphics card is left\n"
@@ -595,6 +606,17 @@ static const char DEFAULT_INI[] =
     "; Your save is not moved: copy save_0 there yourself. Takes effect at the next start\n"
     "SaveLocation =\n"
     "\n"
+    "[Save Backups]\n"
+    "; Each time the game saves, its save files are copied to a folder named after the date and time, in a backups\n"
+    "; folder beside save_0. To restore one, close the game and copy its files into save_0. Off: no backups (those made stay)\n"
+    "; Default: On\n"
+    "Backups = On\n"
+    "\n"
+    "; How many backups are kept: past this many, the oldest is deleted\n"
+    "; Between 1 and 100\n"
+    "; Default: 10\n"
+    "BackupsKept = 10\n"
+    "\n"
     "[Android]\n"
     "; Android only. The folder the save is kept in, so syncing software can keep it in step: the one that holds save_0. Empty: the app's own\n"
     "; folder. Set it with Save folder in the settings menu (Android tab): the app needs Android's \"All files access\"\n"
@@ -688,7 +710,9 @@ static bool parse_aspect(const char *v, float *out) {
 #define ERR_VIEW "FOV must be 0.5-2.0 and mouse sensitivity 0.1-10."
 #define ERR_MISC "Invalid frame cap, anti-aliasing, controller, HUD or volume setting."
 #define ERR_TOGGLE "Invalid On/Off value."
+#define ERR_VSYNC "VSync must be Off, On or Smooth."
 #define ERR_FSR "Invalid FSR quality, sharpness or reactive mask."
+#define ERR_UPSCALER "Invalid upscaler method."
 #define ERR_NET "Invalid port or Join address list (no newlines, ';' or '#')."
 #define ERR_SERVER "Invalid hub server or matchmaking key (no newlines, ';' or '#')."
 #define ERR_FOLDER "Invalid save folder (one line, no ';' or '#')."
@@ -727,6 +751,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Anti-aliasing", "FXAA", fxaa, false),
     {"Anti-aliasing", "FXAAMode", SET_CHOICE, F(fxaa_mode), 0, 0, 0, "Original,3_11", NULL, false, ERR_MISC},
     ON_OFF("Upscaler", "FSR", fsr, true),
+    {"Upscaler", "Method", SET_CHOICE, F(upscaler_method), 0, 0, 0, "FSR3|fsr|fsr3,SGSR2|sgsr2", NULL, true, ERR_UPSCALER},
     {"Upscaler", "FSRQuality", SET_CHOICE, F(fsr_quality), 0, 0, 0,
      "NativeAA|native|aa,Quality,Balanced,Performance,UltraPerformance|ultraperf", NULL, true, ERR_FSR},
     {"Upscaler", "Sharpness", SET_FLOAT, F(fsr_sharpness), 0, 0.0f, 1.0f, NULL, NULL, false, ERR_FSR},
@@ -745,7 +770,8 @@ const ConfigSetting g_settings[] = {
     {"Performance", "ShowBattery", SET_CHOICE, F(show_battery), 0, 0, 0, "Off,WithFPS,ByItself", NULL, false, ERR_MISC},
     {"Performance", "ShowTemperature", SET_CHOICE, F(show_temperature), 0, 0, 0, "Off,Celsius|C,Fahrenheit|F", NULL, false, ERR_MISC},
     {"Performance", "FPS|FrameRate", SET_INT, F(fps), 0, 30, 240, NULL, NULL, false, ERR_MISC},
-    ON_OFF("Performance", "VSync", vsync, false),
+    {"Performance", "VSync", SET_CHOICE, F(vsync), 0, 0, 0, "Off|0|false|no,On|lowlatency|1|true|yes,Smooth|fifo|2", NULL, false,
+     ERR_VSYNC},
     {"Performance", "BackgroundFPS", SET_INT, F(background_fps), 0, 0, 240, NULL, NULL, false, ERR_MISC},
     ON_OFF("Performance", "ShaderPrewarm", shader_prewarm, true),
     {"Controls", "FaceButtons", SET_CHOICE, F(face_buttons), 0, 0, 0, "Position|positional|nintendo,Label|labels|xbox",
@@ -813,6 +839,8 @@ const ConfigSetting g_settings[] = {
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
     ON_OFF("Application", "UpdateNotice", update_notice, false),
     {"Application", "Updates", SET_CHOICE, F(updates), 0, 0, 0, "Ask,Auto|automatic,Off|never", NULL, false, ERR_UPDATES},
+    ON_OFF("Save Backups", "Backups", backups_on, false),
+    {"Save Backups", "BackupsKept", SET_INT, F(save_backups), 0, 1, 100, NULL, NULL, false, ERR_MISC},
     {"Application", "SaveLocation", SET_TEXT, F(save_location), sizeof g_config.save_location, 0, 0, NULL, NULL, true, ERR_FOLDER},
 };
 #undef ON_OFF
@@ -1248,6 +1276,7 @@ void config_load(void) {
     e = getenv("MHGU_RENDER");
     if (e && parse_size(e, &w, &h)) render_auto = false, g_config.render_w = w, g_config.render_h = h;
     if ((e = getenv("MHGU_FSR"))) g_config.fsr = atoi(e) != 0;  // (test runs: MHGU_FSR=0|1, MHGU_FSR_QUALITY=quality...)
+    if ((e = getenv("MHGU_UPSCALER"))) config_parse(config_setting("Method"), e, &g_config);
     if ((e = getenv("MHGU_FSR_QUALITY"))) config_parse(config_setting("FSRQuality"), e, &g_config);
     if ((e = getenv("MHGU_FSR_OBJMOTION"))) g_config.fsr_objmotion = atoi(e) != 0;
     if ((e = getenv("MHGU_FSR_ANIMSURF"))) g_config.fsr_animsurf = atoi(e) != 0;
@@ -1293,9 +1322,9 @@ void config_load(void) {
         // overrides (A/B)
         g_fsr_lod_bias = log2f((float)w / (float)g_fsr_output[0]);
         if ((e = getenv("MHGU_FSR_LODBIAS"))) g_fsr_lod_bias = strtof(e, NULL);
-        LOG("[config] FSR 3.1 %s (x%.1f): the 3D picture at %dx%d, upscaled to %ux%u, sharpness %.2f, texture LOD bias "
-            "%.2f\n", names[g_config.fsr_quality], r, w, h, g_fsr_output[0], g_fsr_output[1], g_config.fsr_sharpness,
-            g_fsr_lod_bias);
+        LOG("[config] %s %s (x%.1f): the 3D picture at %dx%d, upscaled to %ux%u, sharpness %.2f, texture LOD bias "
+            "%.2f\n", g_config.upscaler_method == UPSCALER_SGSR2 ? "SGSR 2" : "FSR 3.1", names[g_config.fsr_quality], r, w, h,
+            g_fsr_output[0], g_fsr_output[1], g_config.fsr_sharpness, g_fsr_lod_bias);
     }
     {   // (from MHGU Recomp 9275cc8) The game's 2.5 GB heap fits its GPU pool (below) grown by ~665 MB at most (GU:
         // 4800x2700 played; 5120x2880, +774: "out of command memory" before the town). Larger render sizes never
@@ -1344,7 +1373,7 @@ void config_load(void) {
     LOG("[config] %s: %s %dx%d, 3D %dx%d (shape %.3f, FOV x%.2f, HUD %.3f wide), %d fps, vsync %s, MSAA %dx, FXAA %s, "
         "face buttons by %s, controller %s in the background\n", path, modes[g_config.display_mode], g_config.width,
         g_config.height, g_config.render_w, g_config.render_h, g_render_aspect, g_fov_scale, g_ui_anchor_aspect,
-        g_config.fps, g_config.vsync ? "on" : "off",
+        g_config.fps, g_config.vsync == VSYNC_SMOOTH ? "smooth" : g_config.vsync ? "low latency" : "off",
         g_config.msaa, g_config.fxaa ? "on" : "off", g_config.face_buttons == FACE_LABEL ? "label" : "position",
         g_config.background_input ? "on" : "off");
     const HpScale *hp = &g_config.hp;

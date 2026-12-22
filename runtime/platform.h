@@ -80,3 +80,7 @@ void rt_fault_report(const char *what, uint64_t fault_addr, uint64_t host_pc, ui
 #ifdef __cplusplus
 }
 #endif
+
+// Whether path is a folder (dir) or a regular file (!dir) itself, not a symlink, junction or other link to one
+// (services/fs.c: save backups only ever delete what really is in the backup folder).
+bool plat_plain_entry(const char *path, bool dir);

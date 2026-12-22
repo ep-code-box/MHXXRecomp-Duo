@@ -51,6 +51,8 @@ enum {
 #define HP_QUESTS_MAX 256
 #define HP_SCALE_MIN 0.05f
 #define HP_SCALE_MAX 20.0f
+enum { VSYNC_OFF, VSYNC_LOW_LATENCY, VSYNC_SMOOTH };  // [Performance] VSync: immediate, mailbox, FIFO (nvn/vulkan/device.c; MHGU Recomp 461affb)
+
 typedef struct {
     float scale[4];  // by the number of hunters (index: hunters - 1)
     float village;   // Village quests posted in the Hub / Pub: this first, then scale ([Village Quests] HubHP)
@@ -65,7 +67,7 @@ typedef struct {
     int render_w, render_h;   // the game's 3D resolution (16:9)
     int fps;                  // frame rate cap: 30..240
     int background_fps;       // [Performance] BackgroundFPS: the frame rate while the window isn't focused (0: as FPS)
-    int vsync;                // 1: present without tearing (mailbox / FIFO, at most the refresh rate), 0: immediate
+    int vsync;                // VSYNC_*: Off (immediate), On = Low latency (mailbox), Smooth (FIFO, every frame shown)
     int msaa;                 // samples of the 3D scene: 1 (off), 2, 4, 8
     int fxaa;                 // the game's own FXAA pass: 1 on, 0 off
     int face_buttons;         // FACE_*: controller face buttons by position (the Switch layout) or by their labels
@@ -108,6 +110,7 @@ typedef struct {
     int fsr_animsurf;         // FSR: surfaces animated through their texture (banners, water): 1 detected, 0 off
     int update_notice;        // [Application] UpdateNotice: a newer release noted in the game (runtime/updatecheck.c)
     int updates;              // [Application] Updates: UPDATES_*, read by the launcher (tools/launcher/update.cpp), not the game
+    int upscaler_method;      // [Upscaler] Method: UPSCALER_FSR3 / UPSCALER_SGSR2 (with [Upscaler] FSR = On)
     int shader_prewarm;       // [Performance] ShaderPrewarm: translate the game's shaders at start-up (nvn/vulkan/exec.c)
     float draw_distance;      // [Graphics] DrawDistance: town NPCs' fade distance factor, 0 no limit (config.c npc_fade_dist2)
     int grass_see_through;    // [Graphics] GrassSeeThrough: grass nearer the camera than this (game units) is thinned to a
@@ -141,6 +144,8 @@ typedef struct {
     int show_battery;         // [Performance] ShowBattery: BATTERY_*, the battery's charge beside the frame rate or alone
     int show_temperature;     // [Performance] ShowTemperature (Android): TEMP_*, the device's temperatures under the frame rate
     char save_location[256];  // [Application] SaveLocation (PC): the folder holding the save (save_0/), "" the default
+    int backups_on;           // [Save Backups] Backups: a copy of the save at each save (services/fs.c; MHGU Recomp)
+    int save_backups;         // [Save Backups] BackupsKept: how many of those copies are kept, 1-100
                               // (%APPDATA%\MHGURecomp\save, ~/.local/share/MHGURecomp/save: main.c)
     char save_dir[256];       // [Android] SaveFolder: the folder holding the save (save_0/), "" the app's own (fs.c)
     int android_driver;      // 0: system, 1: Turnip v32, 2: Turnip Duo v5.1 (restart required)
@@ -162,6 +167,7 @@ enum { THEME_GOLD, THEME_BLUE, THEME_HUNTER, THEME_XX };  // [Application] Theme
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };
 enum { KOREAN_FONT_PAPERLOGY, KOREAN_FONT_PATCH };  // [Display] KoreanFont: drawn again from Paperlogy, or the patch's own  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
+enum { UPSCALER_FSR3, UPSCALER_SGSR2 };  // [Upscaler] Method: which temporal upscaler runs when FSR is on
 
 extern Config g_config;
 // [Graphics] TexturePack: the high-resolution textures (textures/load/: gear/ armour, weapons, Palico gear; monsters/)

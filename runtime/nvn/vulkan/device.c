@@ -410,7 +410,9 @@ static VkPresentModeKHR present_mode(void) {
     // also queued behind the display's, dropping to ~26 fps on the R9. FIFO where there is no mailbox.
     const char *e = getenv("MHGU_VK_PRESENT"), *v = getenv("MHGU_VSYNC");
     if (!e && v) e = atoi(v) ? "fifo" : "immediate";
-    if (!e) e = swapchain_vsync ? "mailbox" : "immediate";  // (mhgurecomp.ini VSync)
+    // VSync = Smooth is FIFO (MHGU Recomp 461affb, issue #558): with the FPS cap at the refresh rate, mailbox frames timed
+    // by the game's clock drift across the display's latch point and some are never shown; FIFO shows each one.
+    if (!e) e = swapchain_vsync == VSYNC_SMOOTH ? "fifo" : swapchain_vsync ? "mailbox" : "immediate";  // (mhgurecomp.ini VSync)
     VkPresentModeKHR want = !strcmp(e, "fifo") ? VK_PRESENT_MODE_FIFO_KHR
                           : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_MAILBOX_KHR;
     uint32_t n = 0;
@@ -419,6 +421,9 @@ static VkPresentModeKHR present_mode(void) {
     if (n > 16) n = 16;
     vkGetPhysicalDeviceSurfacePresentModesKHR(g_vk.phys, g_vk.surface, &n, m);
     for (uint32_t i = 0; i < n; i++) if (m[i] == want) return want;
+    if (want == VK_PRESENT_MODE_IMMEDIATE_KHR)  // (MHGU Recomp 1ccae37: VSync off without immediate, as in gamescope:
+        for (uint32_t i = 0; i < n; i++)        //  mailbox, which doesn't wait for the display, before FIFO)
+            if (m[i] == VK_PRESENT_MODE_MAILBOX_KHR) { LOG("[vk] present mode immediate not available: mailbox\n"); return m[i]; }
     LOG("[vk] present mode %s not available: FIFO (vsync)\n", e);
     return VK_PRESENT_MODE_FIFO_KHR;
 }

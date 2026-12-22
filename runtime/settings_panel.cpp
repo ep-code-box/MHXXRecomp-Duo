@@ -324,6 +324,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(render_h);
     SAME(fps);
     SAME(fsr);
+    SAME(upscaler_method);
     SAME(fsr_quality);
     SAME(fsr_sharpness);
     SAME(fsr_objmotion);
@@ -386,6 +387,8 @@ bool equal(const Config &a, const Config &b) {
     SAME(updates);
     SAME(android_driver);
     SAME(android_overlay_key);
+    SAME(backups_on);
+    SAME(save_backups);
     SAME(hp.village);
     SAME(hp.stagger);
     SAME(hp.quests);
@@ -944,6 +947,7 @@ void reset_section() {
         break;
     case 1:
         c.fsr = f.fsr;
+        c.upscaler_method = f.upscaler_method;
         c.fsr_quality = f.fsr_quality;
         c.fsr_sharpness = f.fsr_sharpness;
         c.fsr_objmotion = f.fsr_objmotion;
@@ -1022,6 +1026,8 @@ void reset_section() {
         c.menu_scale = f.menu_scale;
         c.menu_confirm = f.menu_confirm;
         SDL_strlcpy(c.save_location, f.save_location, sizeof c.save_location);
+        c.backups_on = f.backups_on;
+        c.save_backups = f.save_backups;
         c.button_icons = f.button_icons;
         c.update_notice = f.update_notice;
         c.confirm_exit = f.confirm_exit;
@@ -1799,7 +1805,8 @@ std::vector<Row> main_rows() {
                     focus("choice." + std::to_string(-1 - now));
             };
         }
-        add_bool(r, "vsync", "VSync", &c.vsync, ini("VSync"));
+        add_choice(r, "vsync", "VSync", c.vsync, {tr("Off"), tr("Low latency"), tr("Smooth")},
+                   [](int v) { c.vsync = v; }, ini("VSync"));
         number(r, "bgfps", tr("Background FPS"), &c.background_fps, (int)lo("BackgroundFPS"), (int)hi("BackgroundFPS"), 10, ini("BackgroundFPS"));
         r.back().help = tr("The frame rate while another program is in front, so the graphics card is left for it. 0: the same as FPS.");
         add_bool(r, "prewarm", "Shader prewarm", &c.shader_prewarm, ini("ShaderPrewarm"));
@@ -1858,6 +1865,8 @@ std::vector<Row> main_rows() {
         }
         add_bool(r, "fsr", "FSR", &c.fsr, ini("FSR"));
         if (c.fsr) {
+            add_choice(r, "fsr.method", tr("Upscaler method"), c.upscaler_method, {tr("FSR 3.1"), tr("SGSR 2")},
+                       [](int v) { s.draft.upscaler_method = v; }, ini("Method"));
             add_choice(
                 r, "fsr.quality", "FSR quality", c.fsr_quality,
                 {tr("Native AA"), tr("Quality"), tr("Balanced"), tr("Performance"), tr("Ultra performance")},
@@ -2042,6 +2051,8 @@ std::vector<Row> main_rows() {
         add_bool(r, "update.notice", "Update notice in game", &c.update_notice, ini("UpdateNotice"));
         r.back().help = tr("A small note at the bottom left while you play when a new version is out. Update from the launcher.");
         add_bool(r, "bonus", "Bonus content", &c.bonus_content, ini("BonusContent"));
+        add_bool(r, "backups", "Save backups", &c.backups_on, ini("Backups"));
+        r.back().help = tr("Each time the game saves, the save's files are copied to a folder named after the date and time (the last 10 are kept). To restore one, close the game and copy its files into save_0.");
 #ifndef __ANDROID__  // (Android: its own tab's Save folder)
         header(r, "save.header", tr("Save data"));
         text(r, "save.location", "Save folder", c.save_location, sizeof c.save_location,
@@ -2164,6 +2175,7 @@ bool save() {
 #ifdef __ANDROID__
     g_config.android_overlay_key = s.draft.android_overlay_key;  // (read at every L3+R3: no restart)
 #endif
+    g_config.backups_on = s.draft.backups_on, g_config.save_backups = s.draft.save_backups;  // (read at each save)
     s.saved = s.draft;
     s.saved_notice = true;
     s.error.clear();
