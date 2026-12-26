@@ -40,6 +40,7 @@ void rewardbox_init(void);  // A held on the quest Reward Box sends the items (r
 void urgentcredit_init(void);  // Urgent quests count for all who clear them (runtime/hle/urgentcredit.c)
 void mashrate_init(void);  // mashing out of a stun at the Switch's rate at high frame rates (runtime/hle/mashrate.c)
 void fastload_init(void);  // shorter waits between areas when playing alone (runtime/hle/fastload.c)
+void partmodel_init(void);  // files that fail to load loaded again, a hunter's missing parts too (runtime/hle/partmodel.c)
 void limiter_init(void);  // the engine's frame limiter sleeps instead of reading the clock in a loop (runtime/hle/limiter.c)
 void poslock_init(void);  // a monster's hold in place ends with its update above 60 fps, as at 30 (runtime/hle/poslock.c)
 void emjump_init(void);  // monster leaps and lifts on the 30 fps arc (Plesioth, Seltas Queen) (runtime/hle/emjump.c)

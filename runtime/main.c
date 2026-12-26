@@ -95,6 +95,7 @@ static void boot(const char *root) {
     urgentcredit_init();  // (Urgent quests count for all who clear them: runtime/hle/urgentcredit.c)
     mashrate_init();  // (mashing out of a stun at high frame rates: runtime/hle/mashrate.c)
     fastload_init();  // (the waits between areas, alone: runtime/hle/fastload.c)
+    partmodel_init();  // (files that fail to load loaded again, a hunter's missing parts too: runtime/hle/partmodel.c)
     limiter_init();  // (the frame limiter sleeps instead of turning on the clock, MHGU_SLEEP_LIMITER: runtime/hle/limiter.c)
     shellstep_init();  // (Pierce shots' hit spacing at high frame rates: runtime/hle/shellstep.c)
     poslock_init();  // (a monster's hold in place ends with its update above 60 fps: runtime/hle/poslock.c)

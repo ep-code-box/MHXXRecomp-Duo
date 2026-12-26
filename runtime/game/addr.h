@@ -231,5 +231,19 @@
 #define A_KBDTRACE_FN_FACTORY                0xa60514u  // the keyboard manager's factory (manager, kind) -> keyboard
 #define KBDTRACE_PORTED (A_KBDTRACE_FN_FACTORY && A_KBDTRACE_FN_ENTRY_UPDATE && A_KBDTRACE_FN_MGR_OPEN && A_KBDTRACE_FN_KBD_UPDATE && A_KBDTRACE_FN_KBD_SETUP && A_KBDTRACE_FN_SOFTKBD_CTOR && A_KBDTRACE_FN_SOFTKBD_JOB)
 
+// ---- runtime/hle/partmodel.c (MHXX 1.5.1, 2026-12-26: through gu2xx.h's shared code, read in main; the loader's thread
+// 0xdbbedc (GU 0xdc74e0) by its call of the stream's close, its frame checked by hand: the result at sp+0x2c, not +0x30)
+#define A_PARTMODEL_FN_ARC_LOAD              0xd2e970u  // GU 1.4.0: 0xd39f58
+#define A_PARTMODEL_FN_FILE_OPEN             0xa1eec0u  // GU 1.4.0: 0xa2a440
+#define A_PARTMODEL_FN_FILE_DTOR             0xa1ef48u  // GU 1.4.0: 0xa2a4c8
+#define A_PARTMODEL_FN_STREAM                0xa2ca88u  // GU 1.4.0: 0xa38008
+#define A_PARTMODEL_FN_IS_OPEN               0xa2cadcu  // GU 1.4.0: 0xa3805c
+#define A_PARTMODEL_FN_SIZE                  0xa2ccccu  // GU 1.4.0: 0xa3824c
+#define A_PARTMODEL_FN_CLOSE                 0xa2cbe8u  // GU 1.4.0: 0xa38168
+#define A_PARTMODEL_LOADER_CLOSED            0xdbc284u  // GU 1.4.0: 0xdc7870
+#define A_PARTMODEL_FN_PART_MODEL            0x485cecu  // GU 1.4.0: 0x488d10
+#define A_PARTMODEL_FN_PART_SET              0x4869d8u  // GU 1.4.0: 0x4899fc
+#define PARTMODEL_PORTED (A_PARTMODEL_FN_ARC_LOAD && A_PARTMODEL_FN_CLOSE && A_PARTMODEL_LOADER_CLOSED && A_PARTMODEL_FN_PART_MODEL && A_PARTMODEL_FN_PART_SET)
+
 // ---- runtime/services/bonus.c: the save file layout (not addresses), checked by hand for MHXX
 #define BONUS_PORTED 0

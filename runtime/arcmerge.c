@@ -7,6 +7,7 @@
 // compressed data. An entry is told as changed from the game's by its bytes as stored, so nothing is decompressed.
 #include "arcmerge.h"
 
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +133,21 @@ bool arc_partial(const char *orig, const char *mod) {
     return partial;
 }
 
+// A file written beside `path` takes its place. (Antivirus programs can hold a file just written open for a moment, and
+// Windows refuses to move it then: tried for up to ~0.5 s, ~5 s in all: an HD mod's merges are thousands of files.)
+static bool move_over(const char *tmp, const char *path) {
+    static atomic_int waits;
+    for (int i = 0; i < 10; i++) {
+        if (i) {
+            if (atomic_fetch_add(&waits, 1) >= 100) return false;
+            plat_sleep_until_ns(plat_now_ns() + 50000000ull);
+        }
+        remove(path);  // (Windows' rename doesn't replace)
+        if (rename(tmp, path) == 0) return true;
+    }
+    return false;
+}
+
 static bool arc_partial_read(const char *orig, const char *mod) {
     Arc o = {0}, m = {0};
     int shared = 0, lacks = 0;
@@ -197,14 +213,14 @@ bool arc_merge(const char *orig, const char *prev, const char *mod, char *out, s
     mkdir("cache", 0755);
     mkdir("cache/arcmerge", 0755);
     char tmp[1200];
-    snprintf(tmp, sizeof tmp, "%s.tmp", out);
+    snprintf(tmp, sizeof tmp, "%s.%lu.tmp", out, plat_process_id());  // (two games running: a file each)
     // ("x": a file made here, never one or a link left there, which is removed first: not written through)
     FILE *f = fopen(tmp, "wbx");
     if (!f && remove(tmp) == 0) f = fopen(tmp, "wbx");
     if (!f) goto done;
     ok = fwrite(img, 1, (size_t)total, f) == (size_t)total;
     ok = fclose(f) == 0 && ok;
-    if (ok) ok = rename(tmp, out) == 0;
+    if (ok) ok = move_over(tmp, out);
     if (!ok) remove(tmp);
     else LOG("[romfs] archives merged: %s <- %d entries changed by %s\n", prev, changed, mod);
 done:
