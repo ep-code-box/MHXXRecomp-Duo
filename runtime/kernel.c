@@ -594,6 +594,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint32_t pc) {
             while (i > 0 && regions[i - 1].addr > HEAP_BASE) { regions[i] = regions[i - 1]; i--; }
             regions[i] = (Region){HEAP_BASE, size, 5, 3};
         }
+        pthread_mutex_unlock(&g_klock);
         r[0] = R_OK_;
         r[1] = HEAP_BASE;
         break;
