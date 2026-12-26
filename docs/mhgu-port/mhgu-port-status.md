@@ -45,4 +45,16 @@ tools/venv/bin/python tools/duo/gu_port_map.py fb4ce81 b109b1b 4a6a1cb 451306c e
 | f461327, 16148eb, 63228e0 | 쓰기 추적 | 안 함: 이 포크는 자체 mprotect 방식 |
 | c0c33f2, 7920f93 | 로딩 | 안 함: 기기에서 목록 0.2초, 캐시 이미 있음 |
 | eba0be8 | 드라이버 호환 모드 (인텔 UHD의 "vkQueueSubmit failed: -4") | 안 함: 듀오에선 그 오류가 없고, 켜면 ASTC를 CPU가 풀어 느려짐. MHXX에서도 같은 제보가 나오면 PC용으로 다시 검토 |
+| 71319f0, 8c83116, 6bbb8f0 | 네트워크·파일·플러그인·커널·NVN 오류 처리, 글꼴 파일 검사 | 넣음 (duo.167). HDR·JIT처럼 이 포크에 없는 기능의 부분은 뺌 |
+| 494dfe3, 7f230fa, 3ecd10a, c7fa719, 3803d08 | 읽기 실패한 파일 다시 읽기, 경로 정리 | 넣음 (duo.167, partmodel.c). 주소는 디스어셈블로 찾음 |
+| 2668dbe, ff9c689 | NEON 데이터 처리 명령 전부 | 넣음 (duo.167). JIT 부분은 뺌. 명령별 비교 시험은 못 함 |
+| 90e8669, 3433bc1, f3294f2 | 플러그인 텍스처 정리, 종료 때 Vulkan 잠금 | 넣음 (duo.167) |
+| 358a1bf, caafb98, 87100e4 | 넓은 화면·16:10 HUD | 넣음 (duo.167). caafb98의 창별 기준점은 MHXX에 자체 방식이 있어 뺌 |
+| 8e77e0b | 프레임 생성 (라이트 / FSR) | 넣음 (duo.167), 기본 꺼짐, HDR 부분 뺌. 실기 미확인 |
+| ee5ffcd, 1323aa2, 2a5ed5a, 00d358d, e19f2d2 | Game Actions | 못 넣음: 바탕이 되는 runtime/actions.c가 MHXX에 없음 |
+| c97f610 | 멀티 지연 보정 | 못 넣음: 바탕이 되는 hitsync가 MHXX에 없음 |
+| 422b6da | 드라이버 선택 | 안 함: 바탕이 되는 vk_driver.c가 없고, 듀오는 자체 드라이버 선택이 있음 |
+| 3fd2041, fe57455, 80a8023 | 진단용 로그 | 안 함 |
+| 0a04ddc, ea60362, a5fdd9f, 20b04b9, 162604d | 모드 제작 문서, GitHub 작업 파일 | 안 함: MHGU 전용 |
+| (2026-12-26 확인) | MHGU 0.24.1까지 살펴봄 | |
 | (2026-12-19 확인) | MHGU master ac914fc(12-18)까지 살펴봄 | |
