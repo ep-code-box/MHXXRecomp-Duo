@@ -177,6 +177,7 @@ bool arc_merge(const char *orig, const char *prev, const char *mod, char *out, s
         *r = m.e[i];
         changed++;
     }
+    if (n > 0xFFFF) goto done;  // (more entries than the header's 16-bit count can say: not merged)
     if (cached) { ok = true; goto done; }
 
     uint64_t data = ((uint64_t)HEAD + (uint64_t)n * ENTRY + ALIGN - 1) / ALIGN * ALIGN, total = data;
@@ -197,7 +198,9 @@ bool arc_merge(const char *orig, const char *prev, const char *mod, char *out, s
     mkdir("cache/arcmerge", 0755);
     char tmp[1200];
     snprintf(tmp, sizeof tmp, "%s.tmp", out);
-    FILE *f = fopen(tmp, "wb");
+    // ("x": a file made here, never one or a link left there, which is removed first: not written through)
+    FILE *f = fopen(tmp, "wbx");
+    if (!f && remove(tmp) == 0) f = fopen(tmp, "wbx");
     if (!f) goto done;
     ok = fwrite(img, 1, (size_t)total, f) == (size_t)total;
     ok = fclose(f) == 0 && ok;

@@ -136,6 +136,15 @@ typedef struct {
     uint8_t extra[];
 } CmdRec;
 
+// The record at a list's address, for the executor: NULL (end the list) when it is not one. Lists sit in guest
+// memory, so a jump, a call's handles and a record's size can hold anything: a record, with its size, must fit in the
+// guest window.
+static inline CmdRec *cmd_rec(uint64_t a) {
+    if (a > GUEST_SPACE - sizeof(CmdRec)) return NULL;
+    CmdRec *r = (CmdRec *)G2H((uint32_t)a);
+    return r->size >= sizeof(CmdRec) && r->size <= GUEST_SPACE - a ? r : NULL;
+}
+
 enum {
     CMD_END = 0, CMD_JUMP, CMD_CALL,
     CMD_BIND_PROGRAM, CMD_BIND_BLEND, CMD_BIND_CHANNEL_MASK, CMD_BIND_COLOR, CMD_BIND_DEPTH_STENCIL,

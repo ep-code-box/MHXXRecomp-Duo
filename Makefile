@@ -372,7 +372,7 @@ $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 $(O)/rt/forge_imgui.o: runtime/forge_imgui_thunks.inc $(IMGUI)/cimgui.h
 $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 
-$(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h
+$(O)/rt/overlay.o: runtime/overlay.cpp runtime/overlay.h runtime/forge.h $(IMGUI)/imgui/imconfig.h $(IMGUI)/imgui/imstb_truetype.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) $(if $(filter 1,$(NULL_GPU)),-DMHGU_NULL_BACKEND) -Wall -Iruntime -c $< -o $@
 
@@ -389,7 +389,7 @@ $(O)/rnnoise/%.o: third_party/rnnoise/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) -O2 -w $(NOPATH) -Ithird_party/rnnoise/include -c $< -o $@
 
-$(O)/imgui/%.o: $(IMGUI)/%.cpp
+$(O)/imgui/%.o: $(IMGUI)/%.cpp $(IMGUI)/imgui/imconfig.h $(IMGUI)/imgui/imstb_truetype.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -w -c $< -o $@
 

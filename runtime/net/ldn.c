@@ -25,6 +25,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <sys/socket.h>
+#include <poll.h>
 #include <unistd.h>
 #endif
 #include <string.h>
@@ -67,6 +68,54 @@ static void hset_timeout(hsock s, int ms) {
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 }
 #endif
+
+// Waits up to ms for any of n sockets (BADSOCK: none) to be readable (or writable, `write`: also a connect's failure);
+// ready[i] says which. > 0: some are. Not select() outside Windows: there fd_set is a bitmap of FD_SETSIZE (1024) bits,
+// and a socket numbered past it (Android lets a process open far more files, and a host takes connections from anyone)
+// was written outside the set, on the stack. Windows' fd_set is a list of sockets, any number.
+static int hwait(const hsock *s, int n, bool write, int ms, bool *ready) {
+#ifdef _WIN32
+    fd_set a, e;
+    FD_ZERO(&a);
+    FD_ZERO(&e);
+    for (int i = 0; i < n; i++)
+        if (s[i] != BADSOCK) {
+            FD_SET(s[i], &a);
+            FD_SET(s[i], &e);
+        }
+    struct timeval tv = {ms / 1000, (ms % 1000) * 1000};
+    int k = select(0, write ? NULL : &a, write ? &a : NULL, write ? &e : NULL, &tv);
+    for (int i = 0; i < n; i++) ready[i] = k > 0 && s[i] != BADSOCK && FD_ISSET(s[i], &a);
+#else
+    struct pollfd p[4];
+    if (n > 4) n = 4;
+    for (int i = 0; i < n; i++) p[i].fd = s[i] != BADSOCK ? s[i] : -1, p[i].events = write ? POLLOUT : POLLIN, p[i].revents = 0;
+    int k = poll(p, (nfds_t)n, ms);
+    for (int i = 0; i < n; i++) ready[i] = k > 0 && (p[i].revents & (write ? POLLOUT | POLLERR | POLLHUP : POLLIN | POLLERR | POLLHUP));
+#endif
+    return k;
+}
+static bool hwait1(hsock s, bool write, int ms) {
+    bool r;
+    return hwait(&s, 1, write, ms, &r) > 0 && r;
+}
+
+// A link's socket sends (its writer thread, link_writer): a send that can't go on for LINK_SEND_MS ends the link (the
+// other end stopped reading: its receive window shut). The big buffer keeps a real player's short stall (Wi-Fi, a hitch)
+// from ever blocking one.
+#define LINK_SEND_MS 2000
+#define LINK_SNDBUF  (1 << 20)
+static void hset_link_send(hsock s) {
+#ifdef _WIN32
+    DWORD v = LINK_SEND_MS;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char *)&v, sizeof v);
+#else
+    struct timeval tv = {LINK_SEND_MS / 1000, (LINK_SEND_MS % 1000) * 1000};
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+#endif
+    int b = LINK_SNDBUF;
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char *)&b, sizeof b);
+}
 
 // ---- SDK structures (bytes)
 #define NETINFO_SIZE 0x480
@@ -192,9 +241,19 @@ enum { SE_NOT_FOUND = 1, SE_NO_ANSWER, SE_BUSY, SE_VERSION };
 #define RELAY_MAGIC "MHGR"
 #define RELAY_PREFIX 16  // magic, u32 pair, u64 secret
 
+typedef struct OutFrame { struct OutFrame *next; uint32_t len; uint8_t data[]; } OutFrame;
 typedef struct {
     hsock s;
-    pthread_mutex_t wmu;  // one writer at a time; s is closed only with it held (alive cleared first)
+    pthread_mutex_t wmu;  // the send queue and alive; s is closed only by the link_close that cleared alive. Initialized
+                          // once, with L (link_reset keeps it)
+    pthread_cond_t wcv;   // (the same: once) the writer waits on it for frames
+    // Sends (link_send): frames go into a queue that the link's own writer thread sends, so no other thread (the game's,
+    // one holding L.mu) ever waits on a socket that the other end reads slowly or not at all.
+    OutFrame *q_head, *q_tail;
+    uint32_t q_bytes;
+    pthread_t wth;
+    bool has_writer, w_flush;
+    volatile bool w_done;
     pthread_t th;
     bool alive, has_thread;
     uint32_t ip;
@@ -204,6 +263,7 @@ typedef struct {
     volatile uint64_t udp_rx_ns;  // last datagram from the other end
     uint32_t relay_pair;          // through the hub server (0: direct): its pair id and our secret for UDP
     uint64_t relay_secret;
+    bool send_failed;             // a send failed or timed out (LINK_SEND_MS): shut down, its reader closes it
 } Link;
 
 static struct {
@@ -222,6 +282,7 @@ static struct {
     hsock listen_s, disc_s;
     pthread_t host_th;
     bool hosting;
+    uint32_t netgen;  // raised for each network created (station_thread: which network its link belongs to)
     int port;  // [Multiplayer] Port as it was when this hub started (a Save changes the next hub's, not this one's)
     Link nodes[MAX_NODES];  // [0] unused (the host itself)
     // station
@@ -233,7 +294,15 @@ static struct {
     pthread_t lobby_th;
     volatile bool lobby_run, lobby_dirty;  // dirty: the NetworkInfo changed, send it
     struct sockaddr_in lobby_addr;
-} L = {.mu = PTHREAD_MUTEX_INITIALIZER, .listen_s = BADSOCK, .disc_s = BADSOCK, .us = BADSOCK};
+} L = {.mu = PTHREAD_MUTEX_INITIALIZER, .listen_s = BADSOCK, .disc_s = BADSOCK, .us = BADSOCK,
+       .nodes = {[0 ... MAX_NODES - 1] = {.wmu = PTHREAD_MUTEX_INITIALIZER, .wcv = PTHREAD_COND_INITIALIZER}},
+       .up = {.wmu = PTHREAD_MUTEX_INITIALIZER, .wcv = PTHREAD_COND_INITIALIZER}};
+
+static void link_reset(Link *l) {  // every field back to zero for a new network, but the mutex and condition
+    l->s = 0;
+    char *after = (char *)&l->wcv + sizeof l->wcv;
+    memset(after, 0, sizeof *l - (size_t)(after - (char *)l));
+}
 
 // Scan results: where each found network's host is (hub: on the hub server at addr, 0: the host's own address).
 #define MAX_FOUND 32
@@ -307,9 +376,81 @@ static bool frame_send(hsock s, uint8_t type, const void *a, uint32_t alen, cons
     h[4] = type;
     return send_all(s, h, 5) && (!alen || send_all(s, a, alen)) && (!blen || send_all(s, b, blen));
 }
+// A link's frame into its send queue (never waits on the socket). More than LINK_QUEUE_MAX waiting: the other end has
+// stopped reading (a real player's stall clears long before), and the link ends: its reader sees the socket shut and
+// ends it. False: the link is down or ending.
+#define LINK_QUEUE_MAX (4u << 20)
+#define LINK_FLUSH_NS 1000000000ull  // link_close_flush: what's queued (a goodbye) gets this long to go out
+static void link_failed_locked(Link *l, const char *why) {
+    if (l->send_failed) return;
+    l->send_failed = true;
+    pthread_cond_signal(&l->wcv);
+    if (!l->alive) return;  // (link_close's own shutdown)
+    shutdown(l->s, 2);
+    LOG("[ldn] can't send to %s (%s): connection closed\n", ipstr(l->ip), why);
+}
 static bool link_send(Link *l, uint8_t type, const void *a, uint32_t alen, const void *b, uint32_t blen) {
+    uint32_t size = 1 + alen + blen;
     pthread_mutex_lock(&l->wmu);
-    bool ok = l->alive && frame_send(l->s, type, a, alen, b, blen);
+    bool ok = l->alive && l->has_writer && !l->send_failed;
+    if (ok && l->q_bytes + 4 + size > LINK_QUEUE_MAX) {
+        link_failed_locked(l, "it stopped reading: too much waiting to be sent");
+        ok = false;
+    }
+    OutFrame *f = ok ? malloc(sizeof *f + 4 + size) : NULL;
+    if (f) {
+        f->next = NULL, f->len = 4 + size;
+        memcpy(f->data, &size, 4);
+        f->data[4] = type;
+        if (alen) memcpy(f->data + 5, a, alen);
+        if (blen) memcpy(f->data + 5 + alen, b, blen);
+        if (l->q_tail) l->q_tail->next = f; else l->q_head = f;
+        l->q_tail = f;
+        l->q_bytes += f->len;
+        pthread_cond_signal(&l->wcv);
+    }
+    pthread_mutex_unlock(&l->wmu);
+    return f != NULL;
+}
+static void *link_writer(void *arg) {
+    Link *l = arg;
+    uint64_t flush_end = 0;
+    pthread_mutex_lock(&l->wmu);
+    for (;;) {
+        while (!l->q_head && l->alive && !l->send_failed) pthread_cond_wait(&l->wcv, &l->wmu);
+        if (!l->q_head || l->send_failed) break;
+        if (!l->alive) {  // (closing: only a flush sends what's left, and only so long)
+            uint64_t now = plat_now_ns();
+            if (!flush_end) flush_end = now + LINK_FLUSH_NS;
+            if (!l->w_flush || now >= flush_end) break;
+        }
+        OutFrame *f = l->q_head;
+        l->q_head = f->next;
+        if (!l->q_head) l->q_tail = NULL;
+        l->q_bytes -= f->len;
+        hsock s = l->s;
+        pthread_mutex_unlock(&l->wmu);
+        bool ok = send_all(s, f->data, f->len);  // (s stays open: only link_close closes it, after this thread ends)
+        free(f);
+        pthread_mutex_lock(&l->wmu);
+        if (!ok) link_failed_locked(l, "it stopped reading, or the connection broke");
+    }
+    while (l->q_head) {
+        OutFrame *f = l->q_head;
+        l->q_head = f->next;
+        free(f);
+    }
+    l->q_tail = NULL, l->q_bytes = 0;
+    l->w_done = true;
+    pthread_mutex_unlock(&l->wmu);
+    return NULL;
+}
+// The link is up (alive set, s open): its writer starts. False: none (the link can't send).
+static bool link_start_writer(Link *l) {
+    pthread_mutex_lock(&l->wmu);
+    l->q_head = l->q_tail = NULL, l->q_bytes = 0, l->w_flush = false, l->w_done = false;
+    l->has_writer = pthread_create(&l->wth, NULL, link_writer, l) == 0;
+    bool ok = l->has_writer;
     pthread_mutex_unlock(&l->wmu);
     return ok;
 }
@@ -319,31 +460,53 @@ static int frame_recv(hsock s, uint8_t *type, uint8_t *buf) {
     if (!recv_all(s, &size, 4) || size < 1 || size > MAX_FRAME + 1 || !recv_all(s, type, 1)) return -1;
     return recv_all(s, buf, size - 1) ? (int)size - 1 : -1;
 }
-static void link_close(Link *l) {  // (caller: not holding L.mu if l has a thread to join)
+// The link ends: its writer stops (flush: after what's queued went out, LINK_FLUSH_NS at most), then the socket closes,
+// which ends its reader. Only the call that finds it alive does this, so the socket is closed once, after the writer.
+static void link_close_how(Link *l, bool flush) {
     pthread_mutex_lock(&l->wmu);
-    if (l->alive) {
-        l->alive = false;
-        shutdown(l->s, 2);
-        hclose(l->s);
+    bool was = l->alive, writer = was && l->has_writer;
+    l->alive = false;
+    if (writer) {
+        l->has_writer = false, l->w_flush = flush;
+        if (!flush) shutdown(l->s, 2);  // (a send underway gives up at once)
+        pthread_cond_signal(&l->wcv);
     }
     pthread_mutex_unlock(&l->wmu);
+    if (!was) return;
+    if (writer) {
+        if (flush)  // (a send that hangs past the flush time: the shutdown ends it)
+            for (uint64_t end = plat_now_ns() + LINK_FLUSH_NS + 100000000ull; !l->w_done && plat_now_ns() < end;)
+                plat_sleep_until_ns(plat_now_ns() + 5000000);
+        shutdown(l->s, 2);
+        pthread_join(l->wth, NULL);
+    } else {
+        shutdown(l->s, 2);
+    }
+    // The socket itself: outside Windows its reader closes it (link_reader_done) once it has stopped reading: the
+    // shutdown wakes its recv there, and a number closed under a reader could be given to the next socket, which that
+    // reader would then read. On Windows a shutdown doesn't wake a blocked recv (tested): only closing does.
+#ifdef _WIN32
+    hclose(l->s);
+#endif
 }
+static void link_reader_done(hsock s) {  // (a link's reader, after its loop and link_close)
+#ifndef _WIN32
+    hclose(s);
+#else
+    (void)s;
+#endif
+}
+static void link_close(Link *l) { link_close_how(l, false); }
+static void link_close_flush(Link *l) { link_close_how(l, true); }
 
 static hsock connect_to(const struct sockaddr_in *a, int timeout_ms) {
     hsock s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (s == BADSOCK) return BADSOCK;
     hset_nonblock(s, true);
     connect(s, (const struct sockaddr *)a, sizeof *a);
-    fd_set w, e;
-    FD_ZERO(&w);
-    FD_ZERO(&e);
-    FD_SET(s, &w);
-    FD_SET(s, &e);
-    struct timeval tv = {timeout_ms / 1000, (timeout_ms % 1000) * 1000};
     int err = 1;
     socklen_t el = sizeof err;
-    if (select((int)s + 1, NULL, &w, &e, &tv) <= 0 || !FD_ISSET(s, &w) ||
-        getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &el) || err) {
+    if (!hwait1(s, true, timeout_ms) || getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &el) || err) {
         hclose(s);
         return BADSOCK;
     }
@@ -588,7 +751,67 @@ static void push_info_locked(int except) {  // to every station (and the hub ser
 }
 
 // A station's connection: accepted here, or opened to the hub server for a player it announced (relay_pair != 0).
-typedef struct { hsock s; struct sockaddr_in from; uint32_t relay_pair; uint64_t relay_secret; } Accepted;
+typedef struct { hsock s; struct sockaddr_in from; uint32_t relay_pair; uint64_t relay_secret; int pend; } Accepted;
+
+// Connections that haven't said their hello yet (it may take 5 s): at most PENDING_MAX, PENDING_PER_ADDR of them from
+// one address (connections through the hub server count only toward the first: each is a player it announced, all from
+// its address). Anyone can connect to a host's port, and each connection held a socket and a thread until it timed out,
+// with no limit. False: refuse this one (closed at once).
+#define PENDING_MAX 16
+#define PENDING_PER_ADDR 4
+static pthread_mutex_t pend_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { bool used, relayed; uint32_t addr; } pend[PENDING_MAX];
+static bool pending_take(Accepted *a) {
+    a->pend = -1;
+    bool relayed = a->relay_pair != 0;
+    int same = 0, at = -1;
+    pthread_mutex_lock(&pend_mu);
+    for (int i = 0; i < PENDING_MAX; i++) {
+        if (!pend[i].used) { if (at < 0) at = i; continue; }
+        same += !relayed && !pend[i].relayed && pend[i].addr == a->from.sin_addr.s_addr;
+    }
+    if (at >= 0 && same < PENDING_PER_ADDR) pend[at].used = true, pend[at].relayed = relayed, pend[at].addr = a->from.sin_addr.s_addr, a->pend = at;
+    pthread_mutex_unlock(&pend_mu);
+    if (a->pend < 0) {
+        static uint64_t said;
+        uint64_t now = plat_now_ns();
+        if (now - said > 10000000000ull) {
+            said = now;
+            LOG("[ldn] a connection from %s refused: %s connections waiting for their hello\n",
+                ipstr(ntohl(a->from.sin_addr.s_addr)), at < 0 ? "too many" : "too many of its");
+        }
+    }
+    return a->pend >= 0;
+}
+static void pending_give(Accepted *a) {
+    if (a->pend < 0) return;
+    pthread_mutex_lock(&pend_mu);
+    pend[a->pend].used = false;
+    pthread_mutex_unlock(&pend_mu);
+    a->pend = -1;
+}
+
+// A connection's first frame, its hello: small, and all of it within HELLO_MS (a timeout per recv alone let a
+// connection that sends a byte now and then hold its place for ever). -1: none.
+#define HELLO_MS 5000
+#define HELLO_MAX 256
+static int hello_recv(hsock s, uint8_t *type, uint8_t *buf) {
+    uint64_t end = plat_now_ns() + HELLO_MS * 1000000ull;
+    uint8_t h[5];
+    uint32_t got = 0, size = 0;
+    for (;;) {
+        uint32_t want = got < 5 ? 5 : 4 + size;
+        if (got == 5 && (size < 1 || size > HELLO_MAX)) return -1;
+        if (got == want) break;
+        uint64_t now = plat_now_ns();
+        if (now >= end || !hwait1(s, false, (int)((end - now) / 1000000) + 1)) return -1;
+        int k = got < 5 ? recv(s, (char *)h + got, (int)(5 - got), 0) : recv(s, (char *)buf + (got - 5), (int)(want - got), 0);
+        if (k <= 0) return -1;
+        got += (uint32_t)k;
+        if (got == 5) memcpy(&size, h, 4), *type = h[4];
+    }
+    return (int)size - 1;
+}
 
 static void *station_thread(void *arg) {
     Accepted acc = *(Accepted *)arg;
@@ -596,7 +819,9 @@ static void *station_thread(void *arg) {
     static __thread uint8_t buf[MAX_FRAME];
     uint8_t type;
     hset_timeout(acc.s, 5000);
-    int n = frame_recv(acc.s, &type, buf);
+    hset_link_send(acc.s);
+    int n = hello_recv(acc.s, &type, buf);
+    pending_give(&acc);
     Hello h;
     if (n < (int)sizeof h || type != F_HELLO) { hclose(acc.s); return NULL; }
     memcpy(&h, buf, sizeof h);
@@ -657,6 +882,14 @@ static void *station_thread(void *arg) {
     l->token = arc4random() | 1, l->udp_up = false, l->udp_rx_ns = 0;
     l->relay_pair = acc.relay_pair, l->relay_secret = acc.relay_secret;
     l->uaddr = acc.from;  // (relayed: the server, whose UDP port is its TCP port)
+    l->send_failed = false;
+    uint32_t gen = L.netgen, ip = l->ip;
+    if (!link_start_writer(l)) {
+        l->alive = l->has_thread = false;
+        pthread_mutex_unlock(&L.mu);
+        hclose(acc.s);
+        return NULL;
+    }
     if (l->relay_pair && L.disc_s != BADSOCK) relay_register(L.disc_s, l);
     uint8_t *nd = node_at(L.info, slot);
     memset(nd, 0, NODE_SIZE);
@@ -670,8 +903,8 @@ static void *station_thread(void *arg) {
     uint8_t welcome[8 + NETINFO_SIZE] = {(uint8_t)slot};  // node, -, -, -, u32 UDP token, NetworkInfo
     wr32(welcome + 4, l->token);
     memcpy(welcome + 8, L.info, NETINFO_SIZE);
-    PortVer mine = port_ver();
-    link_send(l, F_WELCOME, welcome, sizeof welcome, &mine, sizeof mine);
+    PortVer ver = port_ver();
+    link_send(l, F_WELCOME, welcome, sizeof welcome, &ver, sizeof ver);
     push_info_locked(slot);
     pthread_mutex_unlock(&L.mu);
     hset_timeout(acc.s, 0);
@@ -683,7 +916,7 @@ static void *station_thread(void *arg) {
         if (type == F_PACKET && n >= (int)sizeof(VPacket)) {
             VPacket p;
             memcpy(&p, buf, sizeof p);
-            p.src_ip = l->ip;  // (a station speaks for itself only)
+            p.src_ip = ip;  // (a station speaks for itself only)
             link_received(slot, &p, buf + sizeof p, (uint32_t)n - sizeof p);
         } else if (type == F_AUX && n > 0) {  // to the host's own game and on to the other stations
             emsync_aux_received(buf, (uint32_t)n);
@@ -695,20 +928,54 @@ static void *station_thread(void *arg) {
         }
     }
 
+    // (a later network may have reset this slot already, if host_stop stopped waiting for us: then it isn't ours)
     pthread_mutex_lock(&L.mu);
-    bool was = l->alive;
-    link_close(l);
+    bool mine = L.netgen == gen, was = mine && l->alive;
+    if (mine) link_close(l);
     if (was && L.state == ST_AP_CREATED) {
         memset(node_at(L.info, slot), 0, NODE_SIZE);
         if (L.info[NI_NODE_COUNT] > 1) L.info[NI_NODE_COUNT]--;
         push_info_locked(0);
     }
-    l->has_thread = false;
+    if (mine) l->has_thread = false;
     pthread_mutex_unlock(&L.mu);
-    LOG("[ldn] node %d (%s) left\n", slot, ipstr(l->ip));
-    vsock_peer_gone(l->ip);
+    link_reader_done(acc.s);
+    if (!mine) return NULL;
+    LOG("[ldn] node %d (%s) left\n", slot, ipstr(ip));
+    vsock_peer_gone(ip);
     signal_change();
     return NULL;
+}
+
+// LAN discovery probes: the answer (8 + NETINFO_SIZE bytes) is ~190 times the smallest probe, and UDP goes back to
+// whatever source address the datagram claims, so the port players forward could be made to send traffic at someone
+// else, unasked. Answers are rate-limited: PROBE_BURST to an address, then one every PROBE_EVERY_NS, and PROBE_ALL a
+// second in all (a search asks once per scan, Hunter Search every 10 s or so). Host thread only.
+#define PROBE_BURST 4
+#define PROBE_EVERY_NS 500000000ull
+#define PROBE_ALL 32
+#define PROBE_ADDRS 64
+static bool probe_answer_ok(const struct sockaddr_in *from, uint64_t now) {
+    static struct { uint32_t addr; uint64_t free_at; } t[PROBE_ADDRS];  // free_at: when its bucket is full again
+    static uint64_t second;
+    static int in_second;
+    static uint64_t said;
+    if (now - second >= 1000000000ull) second = now, in_second = 0;
+    uint32_t a = from->sin_addr.s_addr;
+    int at = 0;
+    for (int i = 0; i < PROBE_ADDRS; i++) {
+        if (t[i].addr == a && t[i].free_at) { at = i; break; }
+        if (t[i].free_at < t[at].free_at) at = i;  // (else the one longest full, or never used)
+    }
+    if (t[at].addr != a || t[at].free_at < now) t[at].addr = a, t[at].free_at = now;
+    uint64_t next = t[at].free_at + PROBE_EVERY_NS;
+    bool ok = in_second < PROBE_ALL && next <= now + PROBE_BURST * PROBE_EVERY_NS;
+    if (ok) t[at].free_at = next, in_second++;
+    else if (now - said >= 10000000000ull) {
+        said = now;
+        LOG("[ldn] LAN search probes from %s and others come too fast: not all answered\n", ipstr(ntohl(a)));
+    }
+    return ok;
 }
 
 // Accepts stations and answers LAN discovery probes until the listening sockets close.
@@ -724,26 +991,27 @@ static void *host_thread(void *arg) {
             for (int i = 1; i < MAX_NODES; i++)
                 if (L.nodes[i].alive && L.nodes[i].relay_pair && !udp_usable(&L.nodes[i])) relay_register(ds, &L.nodes[i]);
         }
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(ls, &r);
-        if (ds != BADSOCK) FD_SET(ds, &r);
-        struct timeval tv = {0, 200000};
-        int k = select((int)(ls > ds || ds == BADSOCK ? ls : ds) + 1, &r, NULL, NULL, &tv);
+        hsock w[2] = {ls, ds};
+        bool r[2];
+        int k = hwait(w, 2, false, 200, r);
         if (!L.hosting) break;
         if (k <= 0) continue;
-        if (FD_ISSET(ls, &r)) {
+        if (r[0]) {
             Accepted *a = calloc(1, sizeof *a);
             socklen_t al = sizeof a->from;
             a->s = accept(ls, (struct sockaddr *)&a->from, &al);
             if (a->s == BADSOCK) { free(a); continue; }
+            if (!pending_take(a)) {
+                hclose(a->s), free(a);
+                continue;
+            }
             int one = 1;
             setsockopt(a->s, IPPROTO_TCP, TCP_NODELAY, (const char *)&one, sizeof one);
             pthread_t t;
-            if (pthread_create(&t, NULL, station_thread, a)) { hclose(a->s); free(a); }
+            if (pthread_create(&t, NULL, station_thread, a)) { pending_give(a); hclose(a->s); free(a); }
             else pthread_detach(t);
         }
-        if (ds != BADSOCK && FD_ISSET(ds, &r)) {
+        if (r[1]) {
             static uint8_t probe[sizeof(UHdr) + sizeof(VPacket) + UDP_MAX_PAYLOAD];
             struct sockaddr_in from;
             socklen_t fl = sizeof from;
@@ -769,7 +1037,7 @@ static void *host_thread(void *arg) {
                 }
                 continue;
             }
-            if (n >= 6 && !memcmp(probe, PROTO_MAGIC, 4) && rd16(probe + 4) == PROTO_VERSION) {
+            if (n >= 6 && !memcmp(probe, PROTO_MAGIC, 4) && rd16(probe + 4) == PROTO_VERSION && probe_answer_ok(&from, plat_now_ns())) {
                 uint8_t reply[8 + NETINFO_SIZE];
                 memcpy(reply, PROTO_MAGIC, 4);
                 wr16(reply + 4, PROTO_VERSION);
@@ -1006,6 +1274,7 @@ static void *lobby_attach_thread(void *arg) {
     }
     Accepted *a = calloc(1, sizeof *a);
     a->s = s, a->from = t.addr, a->relay_pair = rd32(buf), a->relay_secret = rd64(buf + 4);
+    if (!pending_take(a)) { hclose(s), free(a); return NULL; }
     return station_thread(a);
 }
 
@@ -1064,11 +1333,7 @@ static void *lobby_thread(void *arg) {
                 next_ping = now + LOBBY_PING_NS;
             }
             if (now - last_rx > 3 * LOBBY_PING_NS) break;
-            fd_set r;
-            FD_ZERO(&r);
-            FD_SET(s, &r);
-            struct timeval tv = {0, 200000};
-            if (select((int)s + 1, &r, NULL, NULL, &tv) <= 0) continue;
+            if (!hwait1(s, false, 200)) continue;
             if ((n = frame_recv(s, &type, buf)) < 0) break;
             last_rx = plat_now_ns();
             if (type == S_INCOMING && n >= 8) {
@@ -1283,7 +1548,7 @@ static void host_stop(uint32_t reason) {  // (caller: not holding L.mu)
     for (int i = 1; i < MAX_NODES; i++) {
         Link *l = &L.nodes[i];
         if (l->alive) link_send(l, F_DESTROY, &reason, 4, NULL, 0);
-        link_close(l);
+        link_close_flush(l);
     }
     for (int i = 1; i < MAX_NODES; i++)  // (their threads see the closed sockets and end)
         for (int t = 0; t < 200 && L.nodes[i].has_thread; t++) plat_sleep_until_ns(plat_now_ns() + 5000000);
@@ -1295,7 +1560,8 @@ static void *uplink_thread(void *arg) {
     static __thread uint8_t buf[MAX_FRAME];
     uint8_t type;
     int n, reason = DR_SIGNAL_LOST;
-    while ((n = frame_recv(L.up.s, &type, buf)) >= 0) {
+    hsock s = L.up.s;  // (this thread's own: link_reader_done closes it)
+    while ((n = frame_recv(s, &type, buf)) >= 0) {
         if (type == F_PACKET && n >= (int)sizeof(VPacket)) {
             VPacket p;
             memcpy(&p, buf, sizeof p);
@@ -1306,7 +1572,8 @@ static void *uplink_thread(void *arg) {
             pthread_mutex_unlock(&L.mu);
             signal_change();
         } else if (type == F_DESTROY && n >= 4) {
-            reason = (int)rd32(buf);
+            uint32_t r = rd32(buf);  // (nn::ldn's reasons are 0 to 6: anything else is a lost signal)
+            reason = r <= DR_SIGNAL_LOST ? (int)r : DR_SIGNAL_LOST;
         } else if (type == F_AUX && n > 0) {
             emsync_aux_received(buf, (uint32_t)n);
             hpscale_aux_received(buf, (uint32_t)n);
@@ -1323,6 +1590,7 @@ static void *uplink_thread(void *arg) {
         LOG("[ldn] connection to the host ended (reason %d)\n", reason);
     }
     pthread_mutex_unlock(&L.mu);
+    link_reader_done(s);
     if (lost) { vsock_network_down(); signal_change(); }
     return NULL;
 }
@@ -1473,12 +1741,7 @@ static int discover(uint8_t (*infos)[NETINFO_SIZE], struct sockaddr_in *addrs, i
     sendto(u, (const char *)probe, sizeof probe, 0, (struct sockaddr *)&to, sizeof to);
     uint64_t end = plat_now_ns() + 400000000ull;
     for (uint64_t now; (now = plat_now_ns()) < end && n < max;) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(u, &r);
-        uint64_t left = (end - now) / 1000;
-        struct timeval tv = {(long)(left / 1000000), (long)(left % 1000000)};
-        if (select((int)u + 1, &r, NULL, NULL, &tv) <= 0) break;
+        if (!hwait1(u, false, (int)((end - now) / 1000000) + 1)) break;
         struct sockaddr_in from;
         socklen_t fl = sizeof from;
         int k = recvfrom(u, (char *)buf, MAX_FRAME, 0, (struct sockaddr *)&from, &fl);
@@ -1626,8 +1889,8 @@ static uint32_t create_network(const uint8_t *cfg, const uint8_t *sec, const uin
     memcpy(L.info + NI_ADV, L.adv, L.adv_size);
     uint64_t auth = ((uint64_t)arc4random() << 32) | arc4random();
     memcpy(L.info + NI_AUTH_ID, &auth, 8);
-    memset(L.nodes, 0, sizeof L.nodes);
-    for (int i = 0; i < MAX_NODES; i++) pthread_mutex_init(&L.nodes[i].wmu, NULL);
+    L.netgen++;  // (a station thread of the last network that is still ending leaves these slots alone)
+    for (int i = 0; i < MAX_NODES; i++) link_reset(&L.nodes[i]);
     pthread_mutex_unlock(&L.mu);
     host_start();
     L.state = ST_AP_CREATED;
@@ -1686,7 +1949,7 @@ HLE_FUNC("_ZN2nn3ldn6RejectENS0_11Ipv4AddressE", ldn_reject) { NTRACE();
     for (int i = 1; i < MAX_NODES; i++)
         if (L.nodes[i].alive && L.nodes[i].ip == ARG(0)) {
             link_send(&L.nodes[i], F_DESTROY, &r, 4, NULL, 0);
-            link_close(&L.nodes[i]);
+            link_close_flush(&L.nodes[i]);
         }
     RET(0);
 }
@@ -1811,23 +2074,33 @@ static uint32_t connect_network(const uint8_t *info, const uint8_t *user, uint16
         }
     }
     int node = buf[0];
+    // (our address, given by the host: in the host's /24 and not the host's, the network's or its broadcast: the
+    // virtual sockets route by it)
+    uint32_t own_ip = node >= 1 && node < MAX_NODES ? rd32(node_at(buf + 8, node) + NODE_IP) : 0, host = rd32(node_at(buf + 8, 0) + NODE_IP);
     if (type != F_WELCOME || n < 8 + NETINFO_SIZE || node < 1 || node >= MAX_NODES || !info_sane(buf + 8) ||
-        !node_at(buf + 8, node)[NODE_CONNECTED]) {
+        !node_at(buf + 8, node)[NODE_CONNECTED] || (own_ip & ~0xFFu) != (host & ~0xFFu) || own_ip == host ||
+        (own_ip & 0xFF) == 0 || (own_ip & 0xFF) == 0xFF) {
         hclose(s);
         return R_CONNECT_FAILURE;
     }
     hset_timeout(s, 0);
+    hset_link_send(s);
     pthread_mutex_lock(&L.mu);
     memcpy(L.info, buf + 8, NETINFO_SIZE);
     L.own_ip = rd32(node_at(L.info, node) + NODE_IP);
     L.subnet = L.own_ip & 0xFFFFFF00u;
-    pthread_mutex_init(&L.up.wmu, NULL);
+    link_reset(&L.up);
     L.up.s = s, L.up.alive = true, L.up.ip = L.subnet | 1;
     L.up.token = rd32(buf + 4), L.up.udp_up = false, L.up.udp_rx_ns = 0;
     L.up.relay_pair = pair, L.up.relay_secret = secret;
     L.state = ST_STATION_CONNECTED, L.reason = DR_NONE;
     pthread_mutex_unlock(&L.mu);
+    if (!link_start_writer(&L.up)) LOG("[ldn] no thread for sending to the host\n");
     L.up.has_thread = pthread_create(&L.up.th, NULL, uplink_thread, NULL) == 0;
+    if (!L.up.has_thread) {  // (no reader to end it: closed here)
+        link_close(&L.up);
+        link_reader_done(s);
+    }
     // UDP to the same address and port as the TCP connection (the host's hello answers tell whether it gets through)
     L.us = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (L.us != BADSOCK && !connect(L.us, (const struct sockaddr *)&found[i].addr, sizeof found[i].addr)) {

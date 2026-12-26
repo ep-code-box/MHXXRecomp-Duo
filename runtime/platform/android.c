@@ -39,6 +39,20 @@ static const char *android_path(const char *rel) {
     return path;
 }
 
+// env.txt sits in the files folder, which other apps can write (Android 10's shared storage; a chosen folder with "All
+// files access"), so only these switches are taken from it: workarounds and logs players are pointed at, and the test
+// ones that reach nothing the settings file beside it can't (the save and game files folders). The others are left
+// out, chiefly those that choose native code or reach the game's memory (MHGU_GAME_LIB, MHGU_CONTROL, MHGU_VK_DRIVER:
+// the driver is the app's own choice now, MHGUActivity), and are named in the log (android_config_loaded).
+static const char *const env_allowed[] = {
+    "MHGU_NO_BC", "MHGU_VK11", "MHGU_VK_NO_POLL", "MHGU_VK_NO_INT64", "MHGU_HDR_COMPOSE",  // (graphics)
+    "MHGU_WRITE_WATCH", "MHGU_NO_WRITE_WATCH", "MHGU_SLEEP_LIMITER", "SDL_AUDIO_DEVICE_SAMPLE_FRAMES",
+    "MHGU_FPS", "MHGU_SLEEP_LIMITER_LOG", "MHGU_WRITE_TRACKING_STATS", "MHGU_VK_STATS", "MHGU_FSR_LOG",  // (logs)
+    "MHGU_MODS_DIR",  // (the PC's mods folder: this app's own ImportActivity writes it, setModsDir)
+    "MHGU_SAVE_DIR", "MHGU_DATA_DIR", "MHGU_QUICKHUNT", "MHGU_SHOT_AT",  // (tests: docs/research/android.md)
+};
+static char env_ignored[600];  // (the names left out, for the log once it is open)
+
 void android_load_env(void) {
     char path[1100];
     snprintf(path, sizeof path, "%s/env.txt", android_home());
@@ -50,7 +64,14 @@ void android_load_env(void) {
         char *eq = strchr(line, '=');
         if (line[0] == '#' || !eq || eq == line) continue;
         *eq = 0;
-        setenv(line, eq + 1, 1);
+        bool ok = false;
+        for (size_t i = 0; i < sizeof env_allowed / sizeof *env_allowed && !ok; i++) ok = !strcmp(line, env_allowed[i]);
+        if (ok) {
+            setenv(line, eq + 1, 1);
+        } else {
+            size_t n = strlen(env_ignored);
+            if (n + strlen(line) + 3 < sizeof env_ignored) snprintf(env_ignored + n, sizeof env_ignored - n, "%s%.64s", n ? ", " : "", line);
+        }
     }
     fclose(f);
 }
@@ -142,6 +163,7 @@ static void set_game_folder(const char *folder) {
 }
 
 void android_config_loaded(void) {
+    if (env_ignored[0]) LOG("[android] env.txt: not used on Android: %s\n", env_ignored);  // (log.txt is open by now)
     config_ready = true;
     if (pending) store_game_folder();
 }

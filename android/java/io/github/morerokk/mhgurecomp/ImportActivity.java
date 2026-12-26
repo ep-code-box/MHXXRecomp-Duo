@@ -243,6 +243,11 @@ public class ImportActivity extends Activity {
     private void walk(Uri tree, String id, String path, List<Entry> out) throws IOException {
         for (Item i : children(tree, id)) {
             if (stop) throw new IOException("stopped");
+            // (a name is the document provider's say: one that would step out of the folder it is copied into is refused,
+            // as clean() does for a mod's)
+            if (i.name == null || i.name.isEmpty() || i.name.equals(".") || i.name.equals("..") || i.name.indexOf('/') >= 0
+                || i.name.indexOf('\\') >= 0 || i.name.indexOf('\0') >= 0)
+                throw new IOException("a file in it has a name that can't be used: \"" + i.name + "\"");
             String p = path + "/" + i.name;
             if (Document.MIME_TYPE_DIR.equals(i.mime)) walk(tree, i.id, p, out);
             else out.add(new Entry(i.id, p, i.size));
