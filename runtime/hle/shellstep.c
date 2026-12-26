@@ -1,4 +1,8 @@
-// Pierce shots at high frame rates: hits spaced along a shot as on the Switch (30 updates a second).
+// Pierce shots at high frame rates: hits spaced along a shot as on the Switch (30 updates a second). From MHGU Recomp
+// (c6c13e9, 90d4f91, f22f026, aaddf15, f29581c), for MHXX 1.5.1: both shell updates are inside code MHXX shares with
+// GU instruction for instruction (runtime/game/gu2xx.h: 0x69dc and 0x37e0 bytes around them), so the shells' fields
+// below are the same; only the functions' addresses differ (runtime/game/addr.h). The GU addresses in what follows are
+// GU 1.4.0's: the bowgun shell's update 0x66c880 is MHXX's 0x667714, the arrow's 0x67957c is 0x674410.
 //
 // Bowguns. A bowgun shell (uShellPlw04_000; its update is vtable slot 9, 0x66c880) that hits a monster stands still for
 // the update that takes the hit, counts it (+0x15d8) and starts a 4-frame timer (+0x15d4, counted down by the step)
@@ -35,18 +39,14 @@
 //
 // At 30 fps and below the original. MHGU_NO_SHELLSTEP=1: the original for both (for comparing). MHGU_LOG_SHELLSTEP=1:
 // what each does; 2: every update of every bowgun shell and arrow too.
+#include "../game/addr.h"
 #include <math.h>
 #include <stdlib.h>
 
 #include "../hle.h"
-#include "../game/addr.h"
 
-// From MHGU Recomp (c6c13e9, 90d4f91, f22f026, aaddf15, f29581c). MHXX 1.5.1: both updates are GU's instruction for
-// instruction (the shell fields below are the same offsets); the GU addresses in the text, the MHXX ones in
-// runtime/game/addr.h (docs/mhgu-port/mhgu-port-map.md).
-
-#define FN_W04_UPDATE A_SHELLSTEP_FN_W04_UPDATE  // (shell): a bowgun shell's update (uShellPlw04_000, vtable 0x1960820 slot 9)
-#define FN_W10_UPDATE A_SHELLSTEP_FN_W10_UPDATE  // (shell): a Bow arrow's update (uShellPlw10_000, vtable 0x1961870 slot 9)
+#define FN_W04_UPDATE A_SHELLSTEP_FN_W04_UPDATE  // (shell): a bowgun shell's update (uShellPlw04_000, vtable slot 9)
+#define FN_W10_UPDATE A_SHELLSTEP_FN_W10_UPDATE  // (shell): a Bow arrow's update (uShellPlw10_000, vtable slot 9)
 #define SH_STEP       0x1cu      // shell: its step (f32, 60 fps frames)
 #define SH_POS        0x40u      // shell: its position
 #define SH_HITS       0x15d8u    // bowgun shell: u16, the monster hits it has taken (the u16 after it is something else)
@@ -229,7 +229,7 @@ static void arrow_update(Cpu *c) {
 }
 
 void shellstep_init(void) {
-    PORT_OFF(SHELLSTEP, "shellstep");
+    PORT_OFF(SHELLSTEP, "Pierce shots' hit spacing at high frame rates");
     const char *e = getenv("MHGU_LOG_SHELLSTEP");
     g_log = e && *e ? atoi(e) : 0;
     e = getenv("MHGU_NO_SHELLSTEP");

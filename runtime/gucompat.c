@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "interp.h"
+
 #define NCODE (sizeof GU2XX_CODE / sizeof GU2XX_CODE[0])
 typedef struct { uint32_t gu, xx, len; } Range;  // (offsets from the bases)
 static const Range *by_gu = (const Range *)GU2XX_CODE;  // (the table: sorted by gu)
@@ -174,6 +176,19 @@ void gucompat_imports_sync(const char *plugin) {
     }
 }
 
+// Slots of GU's vtables a plugin reads from the region (base + offset) to compare with a pointer to GU's code it built
+// from the same base (gucompat_fix_plugin: region_slot). The region shows them holding the region's address of GU's
+// twin of the function MHXX's slot points at: the plugin's sum, not MHXX's real pointer, is what it compares with.
+#define NSLOTS 64
+static uint32_t slots[NSLOTS], nslots;
+static const Range *range_of_xx(uint32_t xx);
+static uint32_t global_xx(uint32_t gu);
+static void slot_show(uint32_t gu) {
+    uint32_t xx = global_xx(gu), w = xx ? LD32(MAIN_BASE + xx) : 0;
+    const Range *r = w - MAIN_BASE < 0x02000000u ? range_of_xx(w - MAIN_BASE) : NULL;
+    if (r && gu + 4 <= GU_SHADOW_SIZE) ST32(GU_SHADOW + gu, GU_SHADOW + r->gu + (w - MAIN_BASE - r->xx));
+}
+
 bool gucompat_build(void) {
     pthread_mutex_lock(&lock);
     if (state) { pthread_mutex_unlock(&lock); return state > 0; }
@@ -216,6 +231,7 @@ bool gucompat_build(void) {
             memcpy(G2H(GU_SHADOW + GU2XX_DATA[i].gu), G2H(MAIN_BASE + GU2XX_DATA[i].xx), GU2XX_DATA[i].len);
     for (uint32_t i = 0; i < sizeof GU2XX_WORD / sizeof GU2XX_WORD[0]; i++)
         if (GU2XX_WORD[i].gu + 4 <= GU_SHADOW_SIZE) ST32(GU_SHADOW + GU2XX_WORD[i].gu, GU2XX_WORD[i].word);
+    for (uint32_t i = 0; i < nslots; i++) slot_show(slots[i]);
     state = 1;
     pthread_mutex_unlock(&lock);
     LOG("[forge] plugins for MHGU: %u ranges (%u bytes) of the game are shown at their MHGU 1.4.0 addresses (%08x), %d data references as GU has them\n",
@@ -337,6 +353,14 @@ static uint32_t real_code(uint32_t gu) {
     const Range *r = range_of_gu(gu);
     return r ? MAIN_BASE + r->xx + (gu - r->gu) : 0;
 }
+// The compares fix_code_pointers changed the pointer of (their other operand: MHXX's real one, so a vtable slot read
+// for them stays MHXX's): gucompat_fix_plugin's region_slot leaves those alone
+static uint32_t cmp_fixed[256], ncmp_fixed;
+static bool cmp_was_fixed(uint32_t c) {
+    for (uint32_t i = 0; i < ncmp_fixed; i++)
+        if (cmp_fixed[i] == c) return true;
+    return false;
+}
 static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
     int n = 0;
     uint32_t bases[16] = {0};  // a register used as the main: the last address it was seen at (for the second form)
@@ -357,6 +381,7 @@ static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
         bool in[16] = {0}, added = false, bad = false;
         int cmps = 0, base = -1;
         int32_t seen[8];
+        uint32_t seen_at[8];
         in[rd] = true, off[rd] = 0;
         for (uint32_t c = b + 4; c < b + 4 + 4 * 40 && c + 4 <= text + size && !bad; c += 4) {
             uint32_t u = LD32(c);
@@ -364,7 +389,7 @@ static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
             uint32_t un = (u >> 16) & 15, um = u & 15, ud = (u >> 12) & 15;
             if ((u & 0x0FF0F010u) == 0x01500000u && !(u & 0xFF0u)) {  // cmp rn, rm
                 int r = in[un] ? (int)un : in[um] ? (int)um : -1;
-                if (r >= 0 && cmps < 8) seen[cmps++] = off[r];
+                if (r >= 0 && cmps < 8) seen_at[cmps] = c, seen[cmps++] = off[r];
                 continue;
             }
             if ((u & 0x0FE00FF0u) == 0x00800000u && (in[un] != in[um])) {  // add rd, rn, rm (one of them the offset)
@@ -394,6 +419,7 @@ static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
         ST32(a, (w & 0xFFF0F000u) | ((nv & 0xF000u) << 4) | (nv & 0xFFFu));
         ST32(b, (t & 0xFFF0F000u) | ((nv >> 28) << 16) | ((nv >> 16) & 0xFFFu));
         bases[base] = a;
+        for (int k = 0; k < cmps && ncmp_fixed < 256; k++) cmp_fixed[ncmp_fixed++] = seen_at[k];
         LOG("[forge] %s+%x: GU code main+%x compared as a pointer: MHXX's main+%x\n", name, a - text, v, real - MAIN_BASE);
         n++;
     }
@@ -411,6 +437,7 @@ static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
             uint32_t u = LD32(c);
             if ((u & 0x0FF0F010u) == 0x01500000u && !(u & 0xFF0u) && (((u >> 16) & 15) == ra || (u & 15) == ra)) {
                 compared = true;
+                if (ncmp_fixed < 256) cmp_fixed[ncmp_fixed++] = c;
                 break;
             }
             if (arm_reg_written(u) == (int)ra || ((u >> 16) & 15) == ra || (u & 15) == ra) break;
@@ -424,8 +451,180 @@ static int fix_code_pointers(const char *name, uint32_t text, uint32_t size) {
     return n;
 }
 
-int gucompat_fix_plugin(const char *name, uint32_t text, uint32_t size) {
+// ---- a range of GU's data a plugin checks a pointer against ("is this vtable one of the game's?", MHGU Wishlist's
+// visible(): vt >= base + 0x1400000 && vt < base + 0x1830000). The game's pointers are MHXX's real ones and base is
+// the region, so it never held. The compiler moves the two bounds about (kept in registers, on the stack, the base
+// reloaded), so they are found by their shape near each other: the lower one add rx, rb, #lo, the upper one two adds
+// (add ry, rb, #h1; add rz, ry, #h2: the value can't be one immediate), within 0x100 bytes. Each becomes the bound
+// that, added to the region's base, gives MHXX's address of the same data (rounded outwards to a value an add can
+// hold; the upper's second add adds 0). (A single add of 0x1400000 alone is GU's code size: KatSmithy's "a pointer
+// into the code" check, which the region already answers.)
+static uint32_t arm_round(uint32_t v, bool up, uint32_t *enc) {  // the nearest value at or below (above) v an add can hold
+    uint32_t best = up ? 0xFFFFFFFFu : 0, be = 0;
+    for (uint32_t r = 0; r < 16; r++)
+        for (uint32_t k = 0; k < 256; k++) {
+            uint32_t x = r ? (k >> (2 * r)) | (k << (32 - 2 * r)) : k;
+            if (up ? (x >= v && x <= best) : (x <= v && x >= best)) best = x, be = r << 8 | k;
+        }
+    *enc = be;
+    return best;
+}
+static uint32_t data_xx_lo(uint32_t lo, uint32_t hi) {  // MHXX's lowest address of GU's data in [lo, hi), 0: none
+    uint32_t best = 0;
+    for (uint32_t i = 0; i < sizeof GU2XX_GLOBAL / sizeof GU2XX_GLOBAL[0]; i++) {
+        uint32_t g = GU2XX_GLOBAL[i].gu, l = GU2XX_GLOBAL[i].last;
+        if (l < lo || g >= hi) continue;
+        uint32_t x = GU2XX_GLOBAL[i].xx + (g < lo ? lo - g : 0);
+        if (!best || x < best) best = x;
+    }
+    return best;
+}
+static uint32_t data_xx_hi(uint32_t lo, uint32_t hi) {  // MHXX's address past its highest of GU's data in [lo, hi)
+    uint32_t best = 0;
+    for (uint32_t i = 0; i < sizeof GU2XX_GLOBAL / sizeof GU2XX_GLOBAL[0]; i++) {
+        uint32_t g = GU2XX_GLOBAL[i].gu, l = GU2XX_GLOBAL[i].last + 0x40;
+        if (l < lo || g >= hi) continue;
+        uint32_t x = GU2XX_GLOBAL[i].xx + ((l < hi ? l : hi - 1) - g) + 1;
+        if (x > best) best = x;
+    }
+    return best;
+}
+#define GU_DATA_START 0x013f0000u  // (GU's code ends here: a bound below it is not one of data)
+#define GU_DATA_END   0x01900000u
+static bool add_imm(uint32_t u) { return (u & 0xFFF00000u) == 0xE2800000u && ((u >> 12) & 15) != 15 && ((u >> 16) & 15) != 15; }
+static uint32_t upper_at(uint32_t a, uint32_t end, uint32_t *second) {  // the two adds of an upper bound at a: their sum (0: not one), the second's address
+    uint32_t u1 = LD32(a);
+    if (!add_imm(u1)) return 0;
+    uint32_t ry = (u1 >> 12) & 15;
+    for (uint32_t c = a + 4; c < a + 28 && c + 4 <= end; c += 4) {  // (the second may come a few instructions later)
+        uint32_t u2 = LD32(c);
+        if (add_imm(u2) && ((u2 >> 16) & 15) == ry) {
+            uint32_t t = arm_imm(u1) + arm_imm(u2);
+            *second = c;
+            return arm_imm(u1) && arm_imm(u2) && t > GU_DATA_START && t <= GU_DATA_END ? t : 0;
+        }
+        if (arm_reg_written(u2) == (int)ry || ((u2 >> 16) & 15) == ry || (u2 & 15) == ry) return 0;
+    }
+    return 0;
+}
+static int fix_data_ranges(const char *name, uint32_t text, uint32_t size) {
+    // (all the bounds found first: two lowers may share an upper, which is changed once)
+    enum { MAXB = 256 };
+    uint32_t up_at[MAXB], up_second[MAXB], up_v[MAXB], lo_at[MAXB], nup = 0, nlo = 0, end = text + size;
+    for (uint32_t a = text; a + 4 <= end; a += 4) {
+        uint32_t u = LD32(a), s2, t;
+        if (!add_imm(u)) continue;
+        // (an upper's second add is not a lower)
+        bool second = false;
+        for (uint32_t k = 0; k < nup; k++) second |= up_second[k] == a;
+        if (arm_imm(u) >= GU_DATA_START && arm_imm(u) < GU_DATA_END && !second) {
+            if (nlo < MAXB) lo_at[nlo++] = a;
+        } else if (!second && (t = upper_at(a, end, &s2)) && nup < MAXB) up_at[nup] = a, up_second[nup] = s2, up_v[nup++] = t;
+    }
+    bool up_done[MAXB] = {0};
     int n = 0;
+    for (uint32_t i = 0; i < nlo; i++) {
+        uint32_t a = lo_at[i], lo = arm_imm(LD32(a)), best = MAXB;
+        for (uint32_t k = 0; k < nup; k++)  // the nearest upper above lo within 0x100 bytes
+            if (up_v[k] > lo && (up_at[k] > a ? up_at[k] - a : a - up_at[k]) <= 0x100 &&
+                (best == MAXB || (up_at[k] > a ? up_at[k] - a : a - up_at[k]) < (up_at[best] > a ? up_at[best] - a : a - up_at[best])))
+                best = k;
+        if (best == MAXB) continue;
+        uint32_t hi = up_v[best], xlo = data_xx_lo(lo, hi), xhi = data_xx_hi(lo, hi), e1, e2;
+        if (!xlo || !xhi) continue;
+        uint32_t nl = arm_round(MAIN_BASE + xlo - GU_SHADOW, false, &e1), nh = arm_round(MAIN_BASE + xhi - GU_SHADOW, true, &e2);
+        if (nl >= nh) continue;
+        ST32(a, (LD32(a) & 0xFFFFF000u) | e1);
+        if (!up_done[best]) {
+            ST32(up_at[best], (LD32(up_at[best]) & 0xFFFFF000u) | e2);
+            ST32(up_second[best], LD32(up_second[best]) & 0xFFFFF000u);  // (add rz, ry, #0)
+            up_done[best] = true;
+        }
+        LOG("[forge] %s+%x: a pointer checked against GU's data main+%x..%x: MHXX's main+%x..%x\n", name, a - text, lo,
+            hi, nl + GU_SHADOW - MAIN_BASE, nh + GU_SHADOW - MAIN_BASE);
+        n++;
+    }
+    return n;
+}
+
+// rd's value is compared with what another register holds, and that one was made by a subtraction just before:
+// rd(owner) - base == VTABLE (MHGU Wishlist's lobby and quest menus). Then rd is an offset into GU's data like any
+// other, not a word read from GU's code. cmp at c, rd's pair starting at a
+static bool compared_with_difference(uint32_t c, uint32_t a, uint32_t rd, uint32_t text) {
+    uint32_t u = LD32(c), rn = (u >> 16) & 15, rm = u & 15, other = rn == rd ? rm : rn;
+    if (other == rd) return false;
+    for (uint32_t p = c; p > text && p + 28 >= a;) {
+        uint32_t s = LD32(p -= 4);
+        if (arm_reg_written(s) != (int)other) continue;
+        return (s & 0xFFE00010u) == 0xE0400000u;  // sub rd, rn, rm (always, no s, no register shift)
+    }
+    return false;
+}
+
+// A value made from rd's with orr, which in GU only added (ITEM_BOX | 0x80: MHGU Wishlist's pouch): MHXX's offset may
+// have those bits set already. The orr becomes an add. After rd's pair at b, the old value v and the new nv
+static int orr_to_add(const char *name, uint32_t b, uint32_t end, uint32_t rd, uint32_t v, uint32_t nv, uint32_t text) {
+    for (uint32_t c = b + 4; c < b + 24 && c + 4 <= end; c += 4) {
+        uint32_t u = LD32(c);
+        if ((u & 0xFFF00000u) == 0xE3800000u && ((u >> 16) & 15) == rd) {  // orr rx, rd, #imm
+            uint32_t i = arm_imm(u);
+            if (v & i || !(nv & i)) return 0;
+            ST32(c, u ^ 0x01000000u);  // (orr -> add)
+            LOG("[forge] %s+%x: MHGU data main+%x | %#x: an add\n", name, c - text, v, i);
+            return 1;
+        }
+        if (arm_reg_written(u) == (int)rd) return 0;
+    }
+    return 0;
+}
+
+// A vtable slot of GU's read through base + offset and then compared, where what it is compared with stays the
+// plugin's base + a GU code offset (that register also names GU's code the plugin reads or hooks, so fix_code_pointers
+// could not change it): MHGU Wishlist's menu check, rd(base + QUEST_VTABLE + 0x24) == base + 0x66ed24. The read is
+// left on the region, which shows that slot pointing at GU's twin in the region (slot_show), so the sum matches.
+//   movw / movt rd, #slot; ldr rx, [rbase, rd]  (or add ra, rbase, rd; ldr rx, [ra, #f]);  ...; cmp rx, ry
+static bool region_slot(const char *name, uint32_t b, uint32_t rd, uint32_t v, uint32_t end, uint32_t text) {
+    uint32_t ra = 16, ld = 0, rx = 16, field = 0;
+    for (uint32_t c = b + 4; c < b + 28 && c + 4 <= end && !ld; c += 4) {
+        uint32_t u = LD32(c);
+        if ((u >> 28) != 0xE) return false;
+        if (ra == 16 && (u & 0x0FF00FF0u) == 0x07900000u && ((u & 15) == rd || ((u >> 16) & 15) == rd))
+            ld = c, rx = (u >> 12) & 15;  // ldr rx, [rn, rm]
+        else if (ra == 16 && (u & 0x0FE00FF0u) == 0x00800000u && ((u & 15) == rd || ((u >> 16) & 15) == rd))
+            ra = (u >> 12) & 15;  // add ra, rn, rm
+        else if (ra != 16 && (u & 0x0F700000u) == 0x05100000u && ((u >> 16) & 15) == ra && (u & 0x00800000u))
+            ld = c, rx = (u >> 12) & 15, field = u & 0xFFF;  // ldr rx, [ra, #f]
+        else if (arm_reg_written(u) == (int)rd || (ra != 16 && arm_reg_written(u) == (int)ra)) return false;
+    }
+    if (!ld || rx == 15) return false;
+    if (ra != 16)  // (ra used for this read only: the region shows no other word of the vtable)
+        for (uint32_t c = ld + 4; c < ld + 32 && c + 4 <= end; c += 4) {
+            uint32_t u = LD32(c);
+            if (arm_reg_written(u) == (int)ra) break;
+            if ((u & 0x0C000000u) == 0x04000000u && ((u >> 16) & 15) == ra) return false;
+        }
+    uint32_t cmp_at = 0;
+    for (uint32_t c = ld + 4; c < ld + 48 && c + 4 <= end; c += 4) {
+        uint32_t u = LD32(c);
+        if ((u & 0x0E000000u) == 0x0A000000u || (u & 0x0FFFFFF0u) == 0x012FFF10u) break;
+        if ((u & 0x0FF0F010u) == 0x01500000u && !(u & 0xFF0u) && (((u >> 16) & 15) == rx || (u & 15) == rx)) { cmp_at = c; break; }
+        if (arm_reg_written(u) == (int)rx) break;
+    }
+    if (!cmp_at || cmp_was_fixed(cmp_at)) return false;
+    uint32_t gu = v + field, xx = global_xx(gu), w = xx ? LD32(MAIN_BASE + xx) : 0;
+    if (!xx || w - MAIN_BASE >= g_modules[0].text_size) return false;  // (MHXX's slot holds a pointer to its code)
+    bool known = false;
+    for (uint32_t i = 0; i < nslots; i++) known |= slots[i] == gu;
+    if (!known && nslots < NSLOTS) slots[nslots++] = gu;
+    if (state > 0) slot_show(gu);
+    LOG("[forge] %s+%x: GU's vtable slot main+%x read from the region and compared: the region shows it as GU's\n", name,
+        ld - text, gu);
+    return true;
+}
+
+int gucompat_fix_plugin(const char *name, uint32_t text, uint32_t size) {
+    ncmp_fixed = 0;
+    int n = fix_code_pointers(name, text, size);  // (first: region_slot leaves the slots of the compares it changed)
     for (uint32_t a = text; a + 8 <= text + size; a += 4) {
         uint32_t w = LD32(a);
         // movw rd, #lo, under any condition: the IAI mod keeps 8 of its constants in conditional pairs (movwne /
@@ -441,14 +640,18 @@ int gucompat_fix_plugin(const char *name, uint32_t text, uint32_t size) {
             // (a value the plugin compares with what it read from the game's code: a word as GU has it, which the
             // region shows as GU has it, not an address)
             bool compared = false;
+            uint32_t cmp_at = 0;
             for (uint32_t c = b + 4; c < b + 28 && c + 4 <= text + size; c += 4) {
                 uint32_t u = LD32(c);
                 bool reads = ((u >> 16) & 15) == rd || (u & 15) == rd;
-                if ((u & 0x0FF0F000u) == 0x01500000u && reads) { compared = true; break; }  // cmp rn, rm
+                if ((u & 0x0FF0F000u) == 0x01500000u && reads) { compared = true, cmp_at = c; break; }  // cmp rn, rm
                 if (reads || ((u >> 12) & 15) == rd) break;
             }
-            if (compared) break;
             uint32_t xx = v >= g_modules[0].text_size && !shown_data(v) ? global_xx(v) : 0;
+            if (compared && !(xx && compared_with_difference(cmp_at, a, rd, text))) break;
+            if (compared)
+                LOG("[forge] %s+%x: MHGU data main+%x compared with a pointer less the base\n", name, a - text, v);
+            else if (xx && region_slot(name, b, rd, v, text + size, text)) break;
             // (the base of a field read right after: add ra, rd, base; ldr rb, [ra, #imm]. GU's word at v + imm is
             // what the plugin reads, and MHXX may keep it elsewhere than xx + imm: FasterFieldHunter reads the import
             // slot 0x1bc past one it names, and MHXX's import slots are laid out otherwise)
@@ -480,11 +683,12 @@ int gucompat_fix_plugin(const char *name, uint32_t text, uint32_t size) {
                 ST32(b, (t & 0xFFF0F000u) | ((nv >> 28) << 16) | ((nv >> 16) & 0xFFFu));
                 LOG("[forge] %s+%x: MHGU data main+%x is MHXX's main+%x\n", name, a - text, v, xx);
                 n++;
+                if (!compared) n += orr_to_add(name, b, text + size, rd, v, nv, text);
             }
             break;
         }
     }
-    return n + fix_code_pointers(name, text, size);
+    return n + fix_data_ranges(name, text, size);
 }
 
 // A plugin's checks of GU's code, before its forge_onLoad: records of a GU code offset and the 32 bytes the plugin
@@ -514,4 +718,115 @@ void gucompat_check_signatures(const char *plugin, uint32_t ro, uint32_t len) {
         logged++;
     }
     if (checked || logged) LOG("[forge] %s: %d checks of GU's code match, %d differ (above)\n", plugin, checked, logged);
+}
+
+// ---- GU's exefs patches (runtime/mods.c: a mod's .ips / .pchtxt for GU 1.4.0's main) ----------------------------
+// A patch of GU's main at image offset gu, len bytes, as one of MHXX's: where it goes (*xx) and its bytes (out, len
+// bytes). Code: the range it is in, as runtime/game/gu2xx.h has it, and in its words a B / BL to GU's code goes to
+// MHXX's twin, and a movw / movt pair that names GU's data or code (main + offset, or an offset an `add r, pc, r`
+// right after makes relative to the pc) names MHXX's. Data: where GU's is in MHXX, and a word there that MHXX's slot
+// holds a pointer in names MHXX's data or code. 0, and why, when a part of it has no twin in MHXX.
+static uint32_t movw_imm(uint32_t w) { return (w >> 4 & 0xF000u) | (w & 0xFFFu); }
+static uint32_t movw_set(uint32_t w, uint32_t v) { return (w & 0xFFF0F000u) | (v & 0xF000u) << 4 | (v & 0xFFFu); }
+// A mod's new code past GU's (Atmosphere cheats write theirs into the padding after GU's last function: 4U Charge
+// Blade at main+13f1e10): somewhere of its own in MHXX, as close to main as a jump reaches either way. The gap below
+// main first, the one between main and sdk if that is taken; interpreted (interp_add_range), as new code is.
+#define GU_CAVE      0x013EF000u  // (GU's code ends at main+13efd58)
+#define GU_CAVE_SIZE 0x00080000u
+static uint32_t cave;  // its address in MHXX, 0: not set up (or nowhere free)
+static bool cave_ready(void) {
+    static bool tried;
+    if (tried) return cave != 0;
+    tried = true;
+    static const uint32_t at[] = {0x00180000u, 0x02370000u};
+    for (unsigned i = 0; i < sizeof at / sizeof at[0] && !cave; i++) {
+        if (kernel_mapped(at[i], 1) || kernel_mapped(at[i] + GU_CAVE_SIZE - 1, 1)) continue;
+        plat_commit(GUEST_BASE + at[i], GU_CAVE_SIZE);
+        kernel_map_region(at[i], GU_CAVE_SIZE, 3, 7);
+        interp_add_range(at[i], at[i] + GU_CAVE_SIZE);
+        cave = at[i];
+        LOG("[forge] new code past MHGU's (main+%x..%x) goes to %08x in MHXX\n", GU_CAVE, GU_CAVE + GU_CAVE_SIZE, cave);
+    }
+    if (!cave) LOG("[forge] no room for new code past MHGU's: mods that put code there can't be translated\n");
+    return cave != 0;
+}
+static bool in_cave(uint32_t gu) { return gu - GU_CAVE < GU_CAVE_SIZE && !range_of_gu(gu); }
+static uint32_t gu_twin(uint32_t gu) {  // MHXX's offset of GU's code or data at offset gu (or of new code), 0: none
+    const Range *r = range_of_gu(gu);
+    if (r) return r->xx + (gu - r->gu);
+    if (in_cave(gu)) return cave_ready() ? cave - MAIN_BASE + (gu - GU_CAVE) : 0;  // (below main: wraps, as addresses do)
+    return global_xx(gu);
+}
+uint32_t gucompat_twin(uint32_t gu) { return gu_twin(gu); }
+static bool is_code_twin(uint32_t gu) { return range_of_gu(gu) || in_cave(gu); }
+int gucompat_translate_patch(uint32_t gu, const uint8_t *in, uint32_t len, uint32_t *xx, uint8_t *out, char *why,
+                             size_t whyn) {
+    memcpy(out, in, len);
+    const Range *r = range_of_gu(gu);
+    if (r || in_cave(gu)) {  // ---- code (or new code past GU's)
+        if (r && gu + len - r->gu > r->len) { snprintf(why, whyn, "crosses the end of a stretch of GU's code MHXX shares"); return 0; }
+        if (!r && !in_cave(gu + len - 1)) { snprintf(why, whyn, "new code at GU main+%x runs past the room for it", gu); return 0; }
+        if (!(*xx = gu_twin(gu))) { snprintf(why, whyn, "no room for new code past GU's"); return 0; }
+        if ((gu | len) & 3) return 1;  // (not whole instructions: the bytes as they are)
+        uint32_t n = len / 4;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t w, p = gu + 4 * i, q = *xx + 4 * i;
+            memcpy(&w, out + 4 * i, 4);
+            if ((w >> 28) != 0xF && (w & 0x0E000000u) == 0x0A000000u) {  // B / BL
+                uint32_t t = p + 8 + (uint32_t)((int32_t)(w << 8) >> 6), tx = is_code_twin(t) ? gu_twin(t) : 0;
+                if (!tx) { snprintf(why, whyn, "a jump at GU main+%x to main+%x: no twin in MHXX", p, t); return 0; }
+                int32_t d = (int32_t)(tx - (q + 8));
+                if (d < -0x2000000 || d >= 0x2000000) { snprintf(why, whyn, "a jump at GU main+%x: too far in MHXX", p); return 0; }
+                w = (w & 0xFF000000u) | ((uint32_t)d >> 2 & 0xFFFFFFu);
+                memcpy(out + 4 * i, &w, 4);
+            } else if ((w & 0x0FF00000u) == 0x03000000u) {  // movw rd: with its movt, a value to look at
+                uint32_t rd = w >> 12 & 15, j = i + 1, t = 0;
+                for (; j < n && j < i + 4; j++) {
+                    memcpy(&t, out + 4 * j, 4);
+                    if ((t & 0x0FF00000u) == 0x03400000u && (t >> 12 & 15) == rd) break;
+                }
+                if (j >= n || j >= i + 4) continue;
+                uint32_t v = movw_imm(t) << 16 | movw_imm(w), nv = 0;
+                uint32_t a, u = 0;  // an add rd, pc, rd (or rd, rd, pc) right after: an offset from that pc
+                for (a = j + 1; a < j + 3; a++) {  // (past the patch: the game's code there, MHXX's twin of GU's)
+                    if (a < n) memcpy(&u, out + 4 * a, 4);
+                    else u = *xx + 4 * a + 4 <= g_modules[0].text_off + g_modules[0].text_size ? LD32(MAIN_BASE + *xx + 4 * a) : 0;
+                    if ((u & 0x0FFF0FF0u) == 0x008F0000u && (u & 15) == rd && (u >> 12 & 15) == rd) break;
+                    if ((u & 0x0FF00FFFu) == 0x0080000Fu && (u >> 16 & 15) == rd && (u >> 12 & 15) == rd) break;
+                }
+                if (a < j + 3) {
+                    uint32_t target = gu + 4 * a + 8 + v, tx = gu_twin(target);
+                    if (!tx) { snprintf(why, whyn, "an address at GU main+%x (main+%x) has no twin in MHXX", p, target); return 0; }
+                    nv = tx - (*xx + 4 * a + 8);
+                } else if (v - MAIN_BASE < 0x02000000u && gu_twin(v - MAIN_BASE)) {
+                    nv = MAIN_BASE + gu_twin(v - MAIN_BASE);
+                } else {
+                    continue;  // (a number)
+                }
+                w = movw_set(w, nv & 0xFFFF), t = movw_set(t, nv >> 16);
+                memcpy(out + 4 * i, &w, 4), memcpy(out + 4 * j, &t, 4);
+            }
+        }
+        return 1;
+    }
+    uint32_t x = global_xx(gu);  // ---- data
+    if (!x || (len > 1 && global_xx(gu + len - 1) != x + len - 1)) {
+        snprintf(why, whyn, "GU main+%x: %s", gu, gu < GU_DATA_START ? "GU code MHXX doesn't share" : "data with no twin in MHXX");
+        return 0;
+    }
+    *xx = x;
+    if ((gu | len) & 3) return 1;
+    for (uint32_t k = 0; k < len; k += 4) {
+        uint32_t w, tw;
+        memcpy(&w, out + k, 4);
+        if (w - MAIN_BASE < 0x02000000u && (tw = gu_twin(w - MAIN_BASE))) {
+            w = MAIN_BASE + tw;  // (main + GU's offset, as mods write their pointers: MHXX's)
+        } else if (w && loader_relative_slot(&g_modules[0], x + k) && (tw = gu_twin(w))) {
+            w = tw;  // (an offset in a word the loader relocates: a pointer, to MHXX's)
+        } else {
+            continue;
+        }
+        memcpy(out + k, &w, 4);
+    }
+    return 1;
 }

@@ -40,11 +40,6 @@
 #define A_LIMITER_LR_SPIN                    0xd9a768u  // GU 1.4.0: 0xda5d50  return from its loop's tick read (bl 0xa33710 at 0xd9a764)
 #define LIMITER_PORTED (A_LIMITER_FN_SLEEP && A_LIMITER_FN_TICK && A_LIMITER_LR_START && A_LIMITER_LR_SLEEP && A_LIMITER_LR_SPIN)
 
-// ---- runtime/hle/shellstep.c (from MHGU Recomp c6c13e9, 90d4f91, f22f026, aaddf15, f29581c)
-#define A_SHELLSTEP_FN_W04_UPDATE            0x667714u  // GU 1.4.0: 0x66c880  a bowgun shell's update (uShellPlw04_000, vtable 0x19826f0 slot 9; GU 0x1960820)
-#define A_SHELLSTEP_FN_W10_UPDATE            0x674410u  // GU 1.4.0: 0x67957c  a Bow arrow's update (uShellPlw10_000, vtable 0x1983740 slot 9; GU 0x1961870)
-#define SHELLSTEP_PORTED (A_SHELLSTEP_FN_W04_UPDATE && A_SHELLSTEP_FN_W10_UPDATE)
-
 // ---- runtime/hle/emjump.c (from MHGU Recomp 9dd7909, 207a7d5, 038bd40; the store patches in tools/gen.py)
 #define A_EMJUMP_FN_GROUND                   0x2bde30u  // GU 1.4.0: 0x2bf0f4  (monster, s0): its height kept at or above the ground; 1 when lifted
 #define A_EMJUMP_LR_HOP_MOVE                 0xf5e7e0u  // GU 1.4.0: 0xf69f78  Plesioth's hop (6:14), after its move (bl 0x27c6f0 at 0xf5e7dc)
@@ -95,6 +90,11 @@
 #define A_HATESTEP_FN_HATE                   0x2bacd4u  // MHXX 1.5.1 (called once, from the monster update 0x2a4240; +0x1428 the status block, scores +0x254 + 4 * i += (int)(rate * step +0x1c), rate from 0x2ba564 = this - 0x770 as in GU). GU 1.4.0: 0x2bbf98  (monster): the update of its attention scores
 #define A_HATESTEP_FN_NOTICE                 0x2b9ae8u  // MHXX 1.5.1 (called once, from 0x2a4238; the same code as GU's: status +0x2bc reset flag, meters +0x29c.. 0..20000). GU 1.4.0: 0x2badac  (monster): the update of its noticing meters
 #define HATESTEP_PORTED (A_HATESTEP_FN_HATE && A_HATESTEP_FN_NOTICE)
+
+// ---- runtime/hle/shellstep.c (from GU's by runtime/game/gu2xx.h: both inside code shared instruction for instruction)
+#define A_SHELLSTEP_FN_W04_UPDATE            0x667714u  // MHXX 1.5.1 (GU range 0x46b3cc + 0x69dc = MHXX 0x466260). GU 1.4.0: 0x66c880  (shell): a bowgun shell's update (uShellPlw04_000, vtable slot 9; MHXX's vtable 0x19826f0)
+#define A_SHELLSTEP_FN_W10_UPDATE            0x674410u  // MHXX 1.5.1 (GU range 0x4780d4 + 0x37e0 = MHXX 0x472f68). GU 1.4.0: 0x67957c  (shell): a Bow arrow's update (uShellPlw10_000, vtable slot 9; MHXX's vtable 0x1983740)
+#define SHELLSTEP_PORTED (A_SHELLSTEP_FN_W04_UPDATE && A_SHELLSTEP_FN_W10_UPDATE)
 
 // ---- runtime/hle/fastload.c (MHXX 1.5.1 found 2026-11-12 from main.bin, by GU's layout: the town code is GU - 0xb160,
 // the sound code GU - 0x51d8)
