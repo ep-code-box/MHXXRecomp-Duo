@@ -110,6 +110,7 @@ typedef struct {
     int fsr_animsurf;         // FSR: surfaces animated through their texture (banners, water): 1 detected, 0 off
     int update_notice;        // [Application] UpdateNotice: a newer release noted in the game (runtime/updatecheck.c)
     int updates;              // [Application] Updates: UPDATES_*, read by the launcher (tools/launcher/update.cpp), not the game
+    int framegen;             // [Upscaler] FrameGeneration: FG_OFF / FG_LIGHT / FG_FSR, 2x (runtime/nvn/vulkan/framegen.c)
     int upscaler_method;      // [Upscaler] Method: UPSCALER_FSR3 / UPSCALER_SGSR2 (with [Upscaler] FSR = On)
     int shader_prewarm;       // [Performance] ShaderPrewarm: translate the game's shaders at start-up (nvn/vulkan/exec.c)
     float draw_distance;      // [Graphics] DrawDistance: town NPCs' fade distance factor, 0 no limit (config.c npc_fade_dist2)
@@ -167,6 +168,7 @@ enum { THEME_GOLD, THEME_BLUE, THEME_HUNTER, THEME_XX };  // [Application] Theme
 enum { UI_CENTER = 1, UI_21_9, UI_32_9, UI_EDGES };
 enum { KOREAN_FONT_PAPERLOGY, KOREAN_FONT_PATCH };  // [Display] KoreanFont: drawn again from Paperlogy, or the patch's own  // the middle 16:9, 21:9, 32:9, the picture's sides
 enum { FSR_NATIVE, FSR_QUALITY, FSR_BALANCED, FSR_PERFORMANCE, FSR_ULTRA_PERFORMANCE };  // output / render: 1, 1.5, 1.7, 2, 3
+enum { FG_OFF, FG_LIGHT, FG_FSR };
 enum { UPSCALER_FSR3, UPSCALER_SGSR2 };  // [Upscaler] Method: which temporal upscaler runs when FSR is on
 
 extern Config g_config;

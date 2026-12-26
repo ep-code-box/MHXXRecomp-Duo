@@ -25,6 +25,7 @@
 
 #include "index_max.h"
 #include "../../kernel.h"
+#include "framegen.h"
 #include "fsr.h"
 #include "shaders.h"
 #include "vk.h"
@@ -234,7 +235,10 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal) {
         si.signalSemaphoreCount = signal ? 1 : 0;
         si.pSignalSemaphores = &signal;
     }
-    VK_CHECK(vkQueueSubmit(g_vk.queue, 1, &si, fence));
+    vk_queue_lock();
+    VkResult sr = vkQueueSubmit(g_vk.queue, 1, &si, fence);
+    vk_queue_unlock();
+    VK_CHECK(sr);
     if (g_vk.fences) {
         pthread_mutex_lock(&fence_lock);
         fence_last = submit_seq + 1;
@@ -2856,6 +2860,13 @@ typedef struct {
     uint8_t sample_shading;  // (MSAA) every sample shaded (exec.c pass_models)
 } PipeKey;
 
+// A blend that mixes with what is there, on some target: not just enabled (ONE, ZERO, add replaces).
+static bool really_blends(const PipeKey *k) {
+    for (int i = 0; i < 8; i++)
+        if ((k->blend_on >> i & 1) && !(k->blend[i][1] == 2 && k->blend[i][2] == 1 && k->blend[i][5] <= 1)) return true;
+    return false;
+}
+
 #ifdef MHGU_DUAL_SCREEN
 // A bottom piece's outline on the 1280x720 canvas: its vertices (attribute 0, the position: 2 or more 32-bit floats)
 // through its model matrix, the first 64 at most. All zero when the position isn't a float pair or more.
@@ -2951,12 +2962,16 @@ static void pipecache_init(const CacheHeader *hdr) {
             plist_export_add(*c, &r);
             r.k.prog = *c;
             r.k.rp = vk_render_pass(r.color, r.k.ncolor, r.depth, r.k.samples);
-            bool created;
-            Pipe *pp = pipe_slot(&r.k, &created);
-            if (!pp || !created) continue;
-            pp->next = (*c)->prewarm;
-            (*c)->prewarm = pp;
-            n++;
+            // (FG: a blended 3D draw asks for the same pipeline without depth writes, draw(): both are made ready)
+            for (int v = 0; v < (g_fg_on && r.k.depth_write && really_blends(&r.k) ? 2 : 1); v++) {
+                if (v) r.k.depth_write = false;
+                bool created;
+                Pipe *pp = pipe_slot(&r.k, &created);
+                if (!pp || !created) continue;
+                pp->next = (*c)->prewarm;
+                (*c)->prewarm = pp;
+                n++;
+            }
         }
         if (cache_readonly) { fclose(f); f = NULL; }  // (progcache_open: another game writes it)
         else {
@@ -2977,7 +2992,7 @@ static void pipecache_init(const CacheHeader *hdr) {
     if (n) LOG("[vk] pipeline cache: %d pipelines to build\n", n);
 }
 
-static void pipecache_store(const Pipe *pp) {
+static void pipecache_store(const Pipe *pp, uint8_t game_depth_write) {
     if (!pipecache_f || !pp->k.prog->ck) return;
     PipeRec r;
     memset(&r, 0, sizeof r);
@@ -2987,6 +3002,7 @@ static void pipecache_store(const Pipe *pp) {
     r.depth = pass_depth;
     r.k = pp->k;
     r.k.prog = NULL;
+    r.k.depth_write = game_depth_write;
     r.k.rp = VK_NULL_HANDLE;
     fwrite(&r, sizeof r, 1, pipecache_f);
     fflush(pipecache_f);
@@ -3044,9 +3060,10 @@ static void plist_seen(const uint64_t code[2], const uint64_t cmax[2], const uin
 }
 
 // (render thread) r's pipeline for program p, built once p is (as pipelines.bin's)
-static int plist_attach(Prog *p, const ListRec *r) {
+static int plist_attach_one(Prog *p, const ListRec *r, bool no_depth_write) {
     PipeKey k = r->k;
     k.prog = p;
+    if (no_depth_write) k.depth_write = false;
     for (int i = 0; i < 32; i++)
         if (k.attr_mask & (1u << i)) k.attr_fmt[i] = vertex_format_supported(k.attr_fmt[i]);
     VkFormat depth = r->depth;
@@ -3062,6 +3079,12 @@ static int plist_attach(Prog *p, const ListRec *r) {
     if (s == 1) run_job(build_pipeline, pp);
     else if (s == 2) set_state(&pp->state, 2, 0);
     return 1;
+}
+
+static int plist_attach(Prog *p, const ListRec *r) {
+    int n = plist_attach_one(p, r, false);
+    if (g_fg_on && r->k.depth_write && really_blends(&r->k)) n += plist_attach_one(p, r, true);  // (FG, draw())
+    return n;
 }
 
 static void plist_load(void) {
@@ -4127,9 +4150,10 @@ static void draw(CmdRec *r, bool indexed) {
     VkPrimitiveTopology topo;
     bool native = topology(mode, &topo);
     if (!native && mode != 6 && mode != 7 && mode != 9) { stat_skipped++; return; }
+    FsrDraw fd = {0};
     if (g_fsr_on) {  // FSR: the frame's structure; at the start of the HUD FSR runs before this draw (fsr.c)
-        FsrDraw fd = {.color0 = st.rt.ncolor ? st.rt.color[0] : NULL, .depth = st.rt.depth, .count = (uint32_t)r->x[2],
-                      .depth_write = st.ds[0] && st.ds[1], .vubuf = &st.ubuf[0][0].addr, .nvubuf = 18,
+        fd = (FsrDraw){.color0 = st.rt.ncolor ? st.rt.color[0] : NULL, .depth = st.rt.depth, .count = (uint32_t)r->x[2],
+                      .depth_write = st.ds[0] && st.ds[1], .depth_test = st.ds[0] && st.rt.depth, .vubuf = &st.ubuf[0][0].addr, .nvubuf = 18,
                       .vp_w = st.viewport[0][2], .vp_h = st.viewport[0][3]};
         for (int i = 0; i < pr->fi->ntex && fd.ntex < 16; i++) fd.tex[fd.ntex++] = shader_texture_object(1, &pr->fi->tex[i]);
         vk_fsr_draw(&fd);
@@ -4232,12 +4256,18 @@ static void draw(CmdRec *r, bool indexed) {
             k.sten_ops[f][3] = (uint8_t)compare_fn(f ? st.ds[4] >> 4 : st.ds[4] & 0xF);
         }
     }
+    // FG: a blended draw into the 3D scene writes no depth while frames are generated (a faded object near the camera
+    // or a glow card that does is a solid wall to them, and what moves behind it breaks up). Menus, the HUD and draws
+    // with blending on that only replace (ONE, ZERO) are left alone. Part of the key; the HUD detection above (fd)
+    // keeps seeing the game's own state.
+    bool game_depth_write = k.depth_write;
+    if (g_fg_on && k.depth_write && really_blends(&k) && vk_fsr_scene_depth(st.rt.depth)) k.depth_write = false;
     bool created;
     Pipe *pp = pipe_slot(&k, &created);
     if (!pp) { stat_skipped++; return; }
     if (created) {
         pp->t_req = plat_now_ns();
-        pipecache_store(pp);
+        pipecache_store(pp, game_depth_write);  // (the game's own state, whatever FG made of it)
         run_job(build_pipeline, pp);
     }
     // A movie frame is the whole picture: skipped, the screen showed the pass's black clear for a few frames at the
@@ -4253,7 +4283,7 @@ static void draw(CmdRec *r, bool indexed) {
             PipeKey k2 = k;
             k2.prog = plain;
             pp2 = pipe_slot(&k2, &c2);
-            if (pp2 && c2) pp2->t_req = plat_now_ns(), pipecache_store(pp2), run_job(build_pipeline, pp2);
+            if (pp2 && c2) pp2->t_req = plat_now_ns(), pipecache_store(pp2, game_depth_write), run_job(build_pipeline, pp2);
         }
         if (atomic_load(&pp->state) != 1 && pp2 && atomic_load(&pp2->state) == 1) pp = pp2, pr = plain, k.prog = plain;
     }
@@ -4519,6 +4549,14 @@ static void draw(CmdRec *r, bool indexed) {
             if (!use_index) vkCmdDraw(cb, count, 1, first, base_inst);
             else vkCmdDrawIndexed(cb, icount, 1, 0, base_vertex, base_inst);
         }
+    }
+    // FG: the game's final draw (its picture to the window texture) once more, from and into the pictures without the
+    // HUD (fsr.c): the same shader and constants (brightness, gamma), so the two differ only by the HUD
+    if (g_fg_on && vk_fsr_replay_begin(&fd)) {
+        st.rt_dirty = true;
+        draw(r, indexed);
+        vk_fsr_replay_end();
+        st.rt_dirty = true;
     }
 }
 
