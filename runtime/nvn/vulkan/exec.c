@@ -861,6 +861,7 @@ static bool ui_menu_pass;  // this pass drew a layer 97 menu before (the windows
 #define UI_RECENT 256
 static struct { float x, y; uint8_t vanchor, hanchor; } ui_recent[UI_RECENT];
 static uint32_t ui_nrecent;  // (quads recorded this pass; the slot is the count modulo UI_RECENT)
+static unsigned ui_loading_rows;  // the loading backdrop's rows seen in this pass (1: y 168, 2: 433, 4: 570)
 static bool ui_loading_pass;  // this pass draws the loading screen (its backdrop, layer 110, came first)
 static bool ui_title_pass;  // this pass draws the title screen (its layout, layer 108 at the canvas centre, came first)
 static bool ui_frontend_pass;  // this pass draws a front-end screen (Main Menu, Character Select: its 16:9 backdrop, layer
@@ -870,6 +871,7 @@ static bool ui_frontend_pass;  // this pass draws a front-end screen (Main Menu,
 static uint64_t ui_frontend_frame = UINT64_MAX;
 static bool ui_stamp_pass;  // this pass draws the Quest Complete stamp (its borders, layer 97 at x 640, y 53 / 687, came first)
 static bool ui_results_pass, ui_results_last;  // this pass / the last pass with HUD in it draws the quest results screen
+static uint64_t ui_clock_frame = UINT64_MAX;  // the frame (g_present_count) that last drew the quest clock: a quest's HUD
 static bool ui_meownster_pass;  // this pass draws the Meownster Hunters return screen (its map frame, layer 105, came first)
 volatile int g_hudtrace_active;  // (debug) MHGU_CONTROL "hudtrace": log every HUD quad of the next frame and its anchor (device.c)
 
@@ -907,9 +909,14 @@ static void ui_group_remember(int v) {
     ui_group_known[i].z = ui_group.z, ui_group_known[i].x = ui_group.x0, ui_group_known[i].y = ui_group.y0, ui_group_known[i].v = v;
 }
 // The anchor the group's pieces so far get: their own when they agree, else one from where the group sits (-1: agree)
+static bool ui_quest_hud(void) { return ui_clock_frame + 1 >= g_present_count; }  // (the quest clock is on screen)
 static int ui_group_vanchor(void) {
     bool agree = true;
     for (int i = 1; i < ui_group.n; i++) agree &= ui_group.p[i].vanchor == ui_group.p[0].vanchor;
+    // A quest's HUD: layer 100 goes Bottom but for the target cam and the menus, which is wrong for a panel wholly in the
+    // top third (a mod's Melody Effects list under the health bar, y 43..106). It only went Top while the target cam
+    // shared its group: with the Start menu open, which hides that, it dropped 80 at 16:10.
+    if (agree && ui_group.p[0].vanchor == 2 && ui_group.ymax < 240.0f && ui_quest_hud()) return 0;
     if (agree) return -1;
     float above = ui_group.ymin, below = 720.0f - ui_group.ymax;  // (piece centres: the edges and corners lie on the frame)
     return above < 0.5f * below ? 0 : below < 0.5f * above ? 2 : 1;
@@ -1735,6 +1742,7 @@ static void begin_pass(void) {
     if (minw == UINT32_MAX) minw = minh = 16;
     pass_w = minw; pass_h = minh;
     ui_loading_pass = false;
+    ui_loading_rows = 0;
     ui_title_pass = false;
     ui_frontend_pass = ui_frontend_frame == g_present_count;
     ui_stamp_pass = false;
@@ -3441,11 +3449,20 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                 // They keep their height (as on a stretched 16:9 canvas), so nothing moves vertically.
                 bool loading_strip = false;
                 if (fabsf(pos_z - 110.0f) < 0.5f) {
-                    sy = 1.0f;
                     // (only the strips: the lock-on markers and other effects use layer 110 too, mid-hunt, and made
                     // everything after them center-anchored, so the HUD jumped down)
-                    loading_strip = fabsf(pos_y - 168.0f) < 0.3f || fabsf(pos_y - 433.0f) < 0.3f || fabsf(pos_y - 570.0f) < 0.3f;
-                    if (loading_strip) ui_loading_pass = true;
+                    unsigned row = fabsf(pos_y - 168.0f) < 0.3f ? 1u : fabsf(pos_y - 433.0f) < 0.3f ? 2u
+                                 : fabsf(pos_y - 570.0f) < 0.3f ? 4u : 0u;
+                    // The first strip of a pass starts left of the screen (it covers its left edge), which no reticle does: one
+                    // passing through one of those heights was taken for a strip, and jumped sideways for that frame.
+                    if (!ui_loading_rows && pos_x > 0.0f) row = 0;
+                    loading_strip = row != 0;
+                    // The loading screen once the backdrop has shown two of its rows: a reticle or lock-on marker passing
+                    // through one of those heights mid-hunt made the pass a loading screen, and the HUD drawn after it for
+                    // that frame sat centred (its top pieces ~94 px lower at 16:10, the item bar higher): a flash.
+                    ui_loading_rows |= row;
+                    if (ui_loading_rows & (ui_loading_rows - 1)) ui_loading_pass = true;
+                    if (loading_strip || ui_loading_pass) sy = 1.0f;
                 }
                 // Front-end screens keep their backdrop 16:9: the HUD stays on it as with the 16:9 anchor. Edges / 21:9 / 32:9
                 // took their centred menus (layer 100, x 640, anchored Right) and the help box (96) off it, to the sides.
@@ -3528,6 +3545,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     } else if (fabsf(pos_z - 103.0f) < 0.5f) {
                         // 103.0: In-hunt Status HUD & Item Selector
                         // Status HUD (Clock, HP bar, Stamina, gauges, palico status: y < 500) -> Left anchor
+                        if (pos_x < 60.0f && pos_y < 70.0f) ui_clock_frame = g_present_count;  // (drawn before the bars of 101)
                         // Item Selector wheel (y >= 500) -> Right anchor
                         if (pos_y < 500.0f) {
                             anchor = ANCHOR_LEFT;
@@ -3542,6 +3560,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                         // 105.0: Minimap & Target Cam
                         anchor = ANCHOR_RIGHT;
                         vanchor = V_TOP;
+                    } else if (fabsf(pos_z - 101.0f) < 0.5f && ui_quest_hud() && pos_x > 480.0f &&
+                               pos_x < 800.0f && pos_y > 480.0f && pos_y < 540.0f) {
+                        // 101.0 in a quest: the mounting, pinned and fishing bars (hud10_other_g.gui; pieces x 518..774,
+                        // y 512..520), each one picture over the middle. The fallback sent the end cap and the monster's
+                        // head (x >= 650) Right, away from the bar with Edges / 21:9.
+                        anchor = ANCHOR_CENTER;
+                        vanchor = V_BOTTOM;
                     } else {
                         // General fallback for other layers
                         if (pos_x <= 430.0f) anchor = ANCHOR_LEFT;
@@ -3574,6 +3599,13 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     // frame's lower edge slid away from it. All of it but the header and prompts (below y 600) goes top.
                     if (fabsf(pos_z - 105.0f) < 0.5f && pos_x == 215.0f && pos_y == 0.0f) ui_meownster_pass = true;
                     if (ui_meownster_pass && pos_z > 97.5f && pos_z < 105.5f) vanchor = pos_y > 600.0f ? V_BOTTOM : V_TOP;
+                    // Layer 110 outside the loading screen (the bowgun's and boomerang's reticle, lock-on markers) marks points
+                    // of the 3D picture. The game projects them with the camera it draws with, which has the picture's shape
+                    // (config.c camera_aspect, camera_fovy), so they are already where they belong on the stretched canvas: not
+                    // moved, only their shape is kept. (By place the reticle jumped between the Left / Centre / Right anchors
+                    // as it crossed x 430 and 650.)
+                    bool marker_3d = fabsf(pos_z - 110.0f) < 0.5f && !ui_loading_pass && !loading_strip;
+                    if (marker_3d) anchor = ANCHOR_CENTER, vanchor = V_CENTER;
                     // The loading backdrop's tiles (x -30, 549, 1128...: one every 579, past 1280) are one picture sideways
                     // too, from the screen's left edge: by place they went Left / Centre / Right, three copies with gaps
                     // between them with Edges / 21:9; centred (or Center), nothing covered the left of the first tile.
@@ -3594,10 +3626,11 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
                     if (vanchor == V_TOP) new_pos_y = pos_y * sy;
                     else if (vanchor == V_BOTTOM) new_pos_y = 720.0f - (720.0f - pos_y) * sy;
                     else new_pos_y = 360.0f + (pos_y - 360.0f) * sy;
+                    if (marker_3d) new_pos_x = pos_x, new_pos_y = pos_y;
                     // One anchor per window (ui_group_end), on a picture narrower than 16:9. Not for the hunt's status HUD
                     // and item bar (103), the minimap (105), the loading screen, or the bars that belong to an edge (a
                     // cinematic's at y 0 / 720, the Quest Complete border sliding in from y 739).
-                    grouped = sy < 1.0f && !(ui_loading_pass && pos_z >= 94.0f && pos_z < 109.5f) && fabsf(pos_z - 103.0f) >= 0.5f &&
+                    grouped = sy < 1.0f && !marker_3d && !(ui_loading_pass && pos_z >= 94.0f && pos_z < 109.5f) && fabsf(pos_z - 103.0f) >= 0.5f &&
                               fabsf(pos_z - 105.0f) >= 0.5f && pos_y >= 10.0f && pos_y <= 712.0f;
                     // Wider than 16:9 one anchor per window sideways, for the menus (97, the text over them 98) and the
                     // windows and prompts of 100. By its own place a piece went left of x 430 and right of it (all of 100
