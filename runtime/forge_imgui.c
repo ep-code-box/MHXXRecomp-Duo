@@ -16,9 +16,11 @@
 // by address) gets a host object of its own, kept in step the same way.
 #include <stdarg.h>
 #include <string.h>
+#include <strings.h>
 
 #define CIMGUI_DEFINE_ENUMS_AND_STRUCTS
 #include "cimgui.h"
+#include "config.h"  // (config_path: the port's settings file, which plugins may read)
 
 #include "forge.h"
 #include "hle.h"
@@ -82,7 +84,8 @@ static const char **ig_strarr(uint32_t a, uint32_t n) {
 }
 
 // ------------------------------------------------------------------ guest memory for mirrors and string copies
-static struct { uint32_t addr, size; } g_free[4096];  // (mirrors let go of keep their blocks for the next)
+#define NFREE 16384  // (as many as there can be mirrors: mirrors_sweep lets go of thousands at once)
+static struct { uint32_t addr, size; } g_free[NFREE];
 static int g_nfree;
 
 static uint32_t gmem_alloc(uint32_t size) {
@@ -98,7 +101,7 @@ static uint32_t gmem_alloc(uint32_t size) {
 }
 
 static void gmem_free(uint32_t addr, uint32_t size) {
-    if (g_nfree < 4096) g_free[g_nfree].addr = addr, g_free[g_nfree++].size = (size + 15) & ~15u;
+    if (g_nfree < NFREE) g_free[g_nfree].addr = addr, g_free[g_nfree++].size = (size + 15) & ~15u;
 }
 
 // Host strings the plugin reads, copied into guest memory (by their host address; again if the text changed)
@@ -129,7 +132,9 @@ static uint32_t ig_str_out(const char *s) {
 
 // ------------------------------------------------------------------ mirrors
 enum { MF_RAW, MF_SIZE, MF_STR, MF_OBJ, MF_DATA, MF_FN };
-// offsets in the guest / host layout; ro: the plugin's changes are not carried over (pull only)
+// offsets in the guest / host layout; ro: the plugin's changes are not carried over (pull only), RO_OWN: but for an
+// object the plugin made
+enum { RO_OWN = 2 };
 typedef struct { uint32_t g, h, n; uint8_t kind, ro; uint16_t type; } MField;
 typedef struct { const char *name; uint32_t gsize, hsize; const MField *f; uint32_t nf; bool hot; } MType;
 
@@ -137,7 +142,8 @@ typedef struct { const char *name; uint32_t gsize, hsize; const MField *f; uint3
 #include "forge_imgui_thunks.inc"
 #undef FORGE_IMGUI_TABLES
 
-enum { M_OWN_GUEST = 1, M_OWN_HOST = 2 };  // the guest block is ours / the host object is ours (plugin's object)
+// the guest block is ours / the host object is ours (plugin's object) / a constructor the plugin called made it
+enum { M_OWN_GUEST = 1, M_OWN_HOST = 2, M_MADE = 4 };
 typedef struct { void *host; uint32_t guest; uint16_t type; uint8_t flags; uint8_t *shadow; uint32_t used; } Mirror;  // (used: the frame it was last asked for)
 
 #define MAXM 16384  // mirrors (slots of the two hash tables: twice that)
@@ -182,9 +188,68 @@ static void table_del(int *t, uint32_t k, int v) {
 
 static uint32_t mtype_gsize(int type) { return mtypes[type].f ? mtypes[type].gsize : 16; }
 
-static void mirror_drop(Mirror *m);
+static void mirror_drop(Mirror *m) {
+    int i = (int)(m - mir);
+    table_del(hidx, hash_ptr((uintptr_t)m->host + (uintptr_t)m->type * 0x10001), i + 1);
+    table_del(gidx, hash_ptr(m->guest), i + 1);
+    for (int k = 0; k < nhot; k++)
+        if (hot[k] == i) hot[k--] = hot[--nhot];
+    if (m->flags & M_OWN_GUEST) gmem_free(m->guest, mtype_gsize(m->type));
+    free(m->shadow);
+    memset(m, 0, sizeof *m);
+    mfree_list[nmfree++] = i;
+}
 
-// The table full: let go of the mirrors of a font's glyphs and of draw commands no plugin asked for in the last few
+// Objects ImGui frees on its own, which no call tells us about: a font size's glyphs (moved when the size gets another
+// glyph, freed when ImGui drops the size) and the font atlas's textures (a new one each time it grows or is repacked).
+// Their mirrors stayed, so a plugin drawing at ever new sizes (damage numbers) filled the table over some hours, and
+// every plugin got NULL for any object it had not asked for before: overlays gone until a restart (#603). The mirrors
+// whose object ImGui no longer has are dropped here; one still there keeps its address, however old.
+static bool glyph_alive(const ImFontAtlas *atlas, const void *h) {
+    const ImStableVector_ImFontBaked__32 *pool = &atlas->Builder->BakedPool;
+    for (int i = 0; i < pool->Size; i++) {
+        const ImFontBaked *b = &pool->Blocks.Data[i / 32][i % 32];
+        if ((uintptr_t)h - (uintptr_t)b->Glyphs.Data < (size_t)b->Glyphs.Size * sizeof(ImFontGlyph)) return true;
+    }
+    return false;
+}
+
+static bool texture_alive(const ImFontAtlas *atlas, const void *h) {
+    for (int i = 0; i < atlas->TexList.Size; i++)
+        if (atlas->TexList.Data[i] == h) return true;
+    const ImVector_ImTextureDataPtr *all = &igGetPlatformIO_Nil()->Textures;  // (plugins' registered ones too)
+    for (int i = 0; i < all->Size; i++)
+        if (all->Data[i] == h) return true;
+    return false;
+}
+
+static int sweep_at = 512;  // mirrors in use at which the next sweep is due (twice what the last one left)
+static bool swept_full;     // swept for a full table already, this frame
+static void mirrors_sweep(void) {
+    const ImFontAtlas *atlas = igGetIO_Nil()->Fonts;
+    if (!atlas || !atlas->Builder) return;
+    int dropped = 0;
+    for (int i = 0; i < nmir; i++) {
+        Mirror *m = &mir[i];
+        if (!m->host || (m->flags & (M_MADE | M_OWN_HOST))) continue;  // (a plugin's own: it destroys them)
+        if (m->type == T_ImFontGlyph ? glyph_alive(atlas, m->host) : m->type != T_ImTextureData || texture_alive(atlas, m->host)) continue;
+        mirror_drop(m);
+        dropped++;
+    }
+    if (dropped) {  // (the tables made again: deleted slots make every search for something new longer)
+        memset(hidx, 0, sizeof hidx);
+        memset(gidx, 0, sizeof gidx);
+        for (int i = 0; i < nmir; i++) {
+            if (!mir[i].host) continue;
+            table_put(hidx, hash_ptr((uintptr_t)mir[i].host + (uintptr_t)mir[i].type * 0x10001), i + 1);
+            table_put(gidx, hash_ptr(mir[i].guest), i + 1);
+        }
+    }
+    int live = nmir - nmfree;
+    sweep_at = live * 2 > 512 ? live * 2 : 512;
+}
+
+// The table still full after a sweep: let go of the mirrors of a font's glyphs and of draw commands no plugin asked for in the last few
 // seconds (made as text is drawn; ImGui's own move when the font grows).
 static bool evictable(int type) {  // (objects a plugin keeps no hold of: its glyph and draw-command reads. Not fonts,
     // sizes, lists...: given back to ImGui after their mirror was let go, ImGui would get a copy, not its own object)
@@ -215,6 +280,7 @@ static int mirror_evict(void) {
 
 static Mirror *mirror_new(void *h, int type, uint32_t g, int flags) {
     int i;
+    if (!nmfree && nmir == MAXM && !swept_full) swept_full = true, mirrors_sweep();
     if (!nmfree && nmir == MAXM) mirror_evict();
     if (nmfree) i = mfree_list[--nmfree];
     else if (nmir < MAXM) i = nmir++;
@@ -232,18 +298,6 @@ static Mirror *mirror_new(void *h, int type, uint32_t g, int flags) {
     table_put(gidx, hash_ptr(m->guest), i + 1);
     if (mtypes[type].hot && nhot < 64) hot[nhot++] = i;
     return m;
-}
-
-static void mirror_drop(Mirror *m) {
-    int i = (int)(m - mir);
-    table_del(hidx, hash_ptr((uintptr_t)m->host + (uintptr_t)m->type * 0x10001), i + 1);
-    table_del(gidx, hash_ptr(m->guest), i + 1);
-    for (int k = 0; k < nhot; k++)
-        if (hot[k] == i) hot[k--] = hot[--nhot];
-    if (m->flags & M_OWN_GUEST) gmem_free(m->guest, mtype_gsize(m->type));
-    free(m->shadow);
-    memset(m, 0, sizeof *m);
-    mfree_list[nmfree++] = i;
 }
 
 static void pull(Mirror *m);
@@ -286,13 +340,28 @@ static void pull(Mirror *m) {
     }
 }
 
+// A read-only field the plugin changed: logged once per field, as the plugin may count on it. (Not the text input
+// callback's, whose changes are taken elsewhere, nor ImGuiIO and the like, looked at in every call.)
+static void ro_ignored(const Mirror *m, uint32_t i) {
+    static uint64_t told[MTYPES];
+    const MType *t = &mtypes[m->type];
+    const MField *f = &t->f[i];
+    if (t->hot || i >= 64 || f->kind == MF_FN || (m->flags & M_OWN_HOST) || m->type == T_ImGuiInputTextCallbackData) return;
+    if ((told[m->type] >> i & 1) || !memcmp((uint8_t *)G2H(m->guest) + f->g, m->shadow + f->g, f->kind == MF_RAW ? f->n : 4)) return;
+    told[m->type] |= 1ull << i;
+    LOG("[forge] a plugin changed %s at +%u, which plugins can only read: ignored\n", t->name, f->g);
+}
+
 // guest -> host: the fields the plugin changed (not the read-only ones)
 static void push(Mirror *m) {
     const MType *t = &mtypes[m->type];
     uint8_t *g = G2H(m->guest), *h = m->host, *s = m->shadow;
     for (uint32_t i = 0; i < t->nf; i++) {
         const MField *f = &t->f[i];
-        if (f->ro) continue;
+        if (f->ro && !(f->ro == RO_OWN && (m->flags & (M_MADE | M_OWN_HOST)))) {
+            ro_ignored(m, i);
+            continue;
+        }
         if (f->kind == MF_RAW) {
             if (!memcmp(g + f->g, s + f->g, f->n)) continue;
             for (uint32_t k = 0; k < f->n; k++)  // (byte by byte: the host may have changed its neighbours since)
@@ -426,7 +495,12 @@ static const char *ig_numfmt(uint32_t g, int kind) {
 
 // an object handed to the plugin / a new one it asked for (constructors)
 static uint32_t m_out(const void *h, int type) { return mirror_of(h, type, true); }
-static uint32_t m_out_new(const void *h, int type) { return mirror_of(h, type, true); }
+static uint32_t m_out_new(const void *h, int type) {
+    uint32_t g = mirror_of(h, type, true);
+    Mirror *m = g ? find_guest(g) : NULL;
+    if (m) m->flags |= M_MADE;
+    return g;
+}
 
 // an object from the plugin: its host object, brought up to date
 // A mirror of another type at that address: the host's object is not handed over as this one (ImGui would use it with
@@ -476,13 +550,21 @@ static void m_destroy(uint32_t g) {  // (the host object was deleted by the call
 // through the mounts; here one in the RomFS ("app:/nativeNX/...", forge_fs_getRomFsMountPoint, or "rom:/") is the host
 // file behind it (a mod's copy if one replaces it), read only (the RomFS is on the console). Anything else would be a
 // path on the player's device (the console has none), so it is refused (NULL), logged once, as is a file the RomFS
-// doesn't have.
+// doesn't have. One more, to read only (igImFileOpen refuses writing, and ImGui's ini and log saves are no-ops for
+// plugins): "mhgurecomp.ini", the port's own settings file (config_path), which plugins made for the port read for its
+// settings (Better Monster Information).
 static const char *ig_path(uint32_t g) {
     const char *p = GP(g);
     if (!p) return NULL;
     if (!strncmp(p, "app:/", 5) || !strncmp(p, "rom:/", 5)) {
         const char *h = romfs_host_path(p + 5);
         return h;
+    }
+    if (!strncmp(p, "./", 2)) p += 2;
+    if (!strcasecmp(p, "mhgurecomp.ini")) {
+        static _Thread_local char cfg[1100];
+        config_path(cfg, sizeof cfg);
+        return cfg;
     }
     static bool told;
     if (!told) told = true, LOG("[forge] a plugin opens \"%.200s\" through ImGui: only app:/ and rom:/ files open\n", p);
@@ -966,4 +1048,6 @@ void forge_imgui_run(void *cpu, int which) {
     forge_plugins_imgui(c, which, 0, 0, 0);
     hot_push();
     tex_sync();
+    if (nmir - nmfree >= sweep_at) mirrors_sweep();
+    swept_full = false;
 }

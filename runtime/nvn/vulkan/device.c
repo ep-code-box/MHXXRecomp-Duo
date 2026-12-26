@@ -38,7 +38,7 @@ enum { FULL_SCREEN_EXCLUSIVE_DISALLOWED = 2 };  // VK_FULL_SCREEN_EXCLUSIVE_DISA
 static bool surface_caps2, no_exclusive;  // VK_KHR_get_surface_capabilities2 (instance), VK_EXT_full_screen_exclusive
 
 static pthread_mutex_t g_vk_mutex = PTHREAD_MUTEX_INITIALIZER;
-static volatile bool g_vk_owner;  // who holds it: exit() may run inside a submission, from the guest's own code
+static __thread bool vk_held;     // this thread holds it: exit() may run inside a submission, from the guest's own code
 static volatile bool exiting;     // exit() has begun: the driver's own teardown may be one step away
 static pthread_t vk_exit_thread;  // the thread running exit(): it may still enter here (the atexit handler drains)
 
@@ -50,10 +50,13 @@ void vk_lock(void) {
         pthread_mutex_unlock(&g_vk_mutex);
         for (;;) sleep(3600);  // (not pause(): mingw-w64 has no pause, sleep is in both unistd.h)
     }
-    if (g_vk_owner != pthread_self()) g_vk_owner = pthread_self();  // (re-entry by the holder: leave it recorded)
+    vk_held = true;
 }
 
-void vk_unlock(void) { pthread_mutex_unlock(&g_vk_mutex); }
+void vk_unlock(void) {
+    vk_held = false;
+    pthread_mutex_unlock(&g_vk_mutex);
+}
 
 // ================================================================== instance / device
 static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type,
@@ -810,7 +813,7 @@ void vk_shaders_init(void);
 static void exit_handler(void) {
     exiting = true;
     vk_exit_thread = pthread_self();
-    if (g_vk.dev && g_vk_owner != pthread_self()) {  // (inside a submission already: the holder is us, don't self-lock)
+    if (g_vk.dev && !vk_held) {  // (inside a submission already: the holder is us, don't self-lock)
         pthread_mutex_lock(&g_vk_mutex);
         pthread_mutex_unlock(&g_vk_mutex);
     }

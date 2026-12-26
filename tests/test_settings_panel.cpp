@@ -29,6 +29,24 @@ extern "C" int ui_take_picked_folder(char *out, size_t size) {
     picked_folder = nullptr;
     return 4;
 }
+// (runtime/platform, for arcmerge.c: a file's change stamp is its time here)
+extern "C" uint64_t plat_now_ns(void) {
+    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+extern "C" void plat_sleep_until_ns(uint64_t t) {
+    uint64_t now = plat_now_ns();
+    if (t > now) std::this_thread::sleep_for(std::chrono::nanoseconds(t - now));
+}
+extern "C" unsigned long plat_process_id(void) { return 1; }
+extern "C" bool plat_file_stamp(const char *path, uint64_t *size, int64_t *mtime, int64_t *change) {
+    std::error_code e1, e2;
+    uintmax_t bytes = std::filesystem::file_size(path, e1);
+    auto time = std::filesystem::last_write_time(path, e2);
+    if (e1 || e2) return false;
+    *size = (uint64_t)bytes;
+    *mtime = *change = (int64_t)time.time_since_epoch().count();
+    return true;
+}
 extern "C" int ldn_hub_status(const char *, const char *, int *, int *) { return 0; }
 extern "C" void ldn_hub_check(const char *, const char *) {}
 // (cheats.c: two cheats, a master code and one that can be turned off)
