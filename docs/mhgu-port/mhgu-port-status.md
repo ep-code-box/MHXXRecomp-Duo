@@ -58,3 +58,10 @@ tools/venv/bin/python tools/duo/gu_port_map.py fb4ce81 b109b1b 4a6a1cb 451306c e
 | 0a04ddc, ea60362, a5fdd9f, 20b04b9, 162604d | 모드 제작 문서, GitHub 작업 파일 | 안 함: MHGU 전용 |
 | (2026-12-26 확인) | MHGU 0.24.1까지 살펴봄 | |
 | (2026-12-19 확인) | MHGU master ac914fc(12-18)까지 살펴봄 | |
+
+## 2027-01-01 추가 검토 (duo.168)
+
+`master 840e356`까지 65개 커밋을 확인했다. 파이프라인 표 확대(cca88bf), 저해상도 하단 HUD(682d7db),
+지도 고정 프레임(c78afc1), FSR 수정(a628cf1/217e803/200eec0/778053c)을 선택 반영했다.
+MHXX 0.11.3의 인터프리터 한도 확대도 반영했다. [전체 적용/보류 목록과 검증](../research/duo-upstream-20270101.md).
+전투 중 참가·전용 hitsync·대형 subsdk 배치는 아직 이 포크에서 지원한다고 보지 않는다.

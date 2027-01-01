@@ -1,7 +1,18 @@
 # 레트로이드 포켓 듀오 포크 변경 기록
 
-원작 [MHXX Recomp](https://github.com/SDK1175/MHXXRecomp) 0.11.2 위에 더한 것만 적습니다. 원작의 변경은 README의 업데이트 내역을 보세요.
+원작 [MHXX Recomp](https://github.com/SDK1175/MHXXRecomp) 0.11.3 위에 더한 것만 적습니다. 원작의 변경은 README의 업데이트 내역을 보세요.
 문제는 [이 포크의 Issues](https://github.com/ep-code-box/MHXXRecomp-Duo/issues)로 알려 주세요.
+
+## 2027-01-01 — duo.168: 원작 0.11.3, 렌더링·FSR 수정
+
+- 코드 모드의 인터프리터 함수/범위 한도 512 → 2048.
+- 파이프라인 캐시 8192개 이후 배경·모델이 사라지던 문제 수정.
+- 저해상도/FSR에서 하단 HUD 누락, 지도 아이템 받기 전 과도한 지도 확대 수정.
+- FSR 메모리 선택·첫 프레임 초기화·Lanczos 표·텍스처 mip bias 수정. SGSR 2의 bias 유지.
+- 없어진 NDK 경로를 자동 선택하지 않음. 새 APK가 개인판보다 낮은 versionCode가 되는 문제 수정.
+
+**검증:** Android 빌드/서명, 파이프라인 2만 개, FSR 메모리/스케줄, 설정, 하단 HUD 회귀 통과.
+실기 사냥·멀티·화질/성능은 미확인. [65개 MHGU 커밋의 반영·보류 이유](../research/duo-upstream-20270101.md).
 
 ## 2026-12-26 — duo.167: 원작 0.11.2, MHGU Recomp 0.24.1까지 합치기
 

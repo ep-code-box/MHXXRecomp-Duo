@@ -27,8 +27,9 @@ DEBUG_KEY   := $(HOME)/.android/debug.keystore
 # make dist never makes a new key by itself.)
 RELEASE_KEY ?= $(or $(call to_unix,$(USERPROFILE)),$(HOME))/.android/mhxxrecomp-release.keystore
 RELEASE_PASS = $(RELEASE_KEY).pass
-# versionCode: the commits so far (grows with every build of a newer commit); versionName: the build's VERSION
-APK_VERSION_CODE := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
+# A public worktree has fewer commits than the personal fork: commit count made a newer Duo APK a downgrade.
+# Version fields provide one ordering across both histories; versionName remains VERSION.
+APK_VERSION_CODE ?= $(shell $(PY) android/version_code.py "$(VERSION)")
 # (the .bat tools of the SDK need the JDK, found through JAVA_HOME; on Linux and macOS they are shell scripts)
 BAT         := $(if $(wildcard $(BUILD_TOOLS)/d8.bat),.bat)
 SDK_ENV     := JAVA_HOME="$(call win_path,$(JDK))" PATH="$(JDK)/bin:$$PATH"
@@ -126,7 +127,7 @@ $(RELEASE_KEY):
 	 echo "      or for the very first release make it: make PLATFORM=android release-key"; exit 1
 
 # (the libraries: whichever ABIs build-android/lib/ has; rebuilt whenever this ABI's change)
-$(APK): $(APK_DEPS) $(DEBUG_KEY)
+$(APK): $(APK_DEPS) $(DEBUG_KEY) android/apk.mk android/version_code.py
 	$(call pack_apk,$@,$(notdir $(wildcard $(B)/lib/*)),$(DEBUG_SIGN))
 
 dist: $(APK_DEPS) $(RELEASE_KEY)

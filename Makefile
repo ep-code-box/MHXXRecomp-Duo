@@ -208,8 +208,8 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # Retroid Pocket Duo fork (unofficial): the version shown says it is the fork (the original author asked for it, so
 # players don't mistake its different behaviour for upstream's); multiplayer still matches the upstream release it is
 # based on. Update UPSTREAM_VERSION when merging a new upstream release.
-UPSTREAM_VERSION := 0.11.2
-VERSION ?= $(UPSTREAM_VERSION)-duo.167
+UPSTREAM_VERSION := 0.11.3
+VERSION ?= $(UPSTREAM_VERSION)-duo.168
 
 # The display build may carry a platform-only suffix; wire compatibility is explicit.
 NET_VERSION ?= $(UPSTREAM_VERSION)

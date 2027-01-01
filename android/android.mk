@@ -12,7 +12,8 @@
 # and a JDK 17 or newer (JAVA_HOME, default /c/Android/jdk-21).
 to_unix   = $(if $(1),$(shell cygpath -u '$(1)' 2>/dev/null || echo '$(1)'))
 ANDROID_SDK ?= $(or $(call to_unix,$(ANDROID_HOME)),/c/Android/Sdk)
-NDK       ?= $(lastword $(sort $(wildcard $(ANDROID_SDK)/ndk/*)))
+# Ignore stale symlinks (an NDK once kept in a removed worktree is not an installed toolchain).
+NDK       ?= $(lastword $(sort $(foreach d,$(wildcard $(ANDROID_SDK)/ndk/*),$(if $(wildcard $(d)/toolchains/llvm/prebuilt/*/bin/clang),$(d)))))
 JDK       ?= $(or $(call to_unix,$(JAVA_HOME)),/c/Android/jdk-21)
 API       := 29
 TRIPLE    := $(if $(filter x86_64,$(ABI)),x86_64,aarch64)-linux-android$(API)

@@ -11,8 +11,10 @@
 #include <string.h>
 #ifdef _WIN32
 #define set_env(key, value) _putenv_s(key, value)
+#define unset_env(key) _putenv_s(key, "")
 #else
 #define set_env(key, value) setenv(key, value, 1)
+#define unset_env(key) unsetenv(key)
 #endif
 
 static char *read_file(const char *path) {
@@ -221,7 +223,15 @@ int main(int argc, char **argv) {
         fsr_saved.fsr_quality=quality;assert(config_save(&fsr_saved,error,sizeof error));
         g_config=initial;config_load();assert(config_editable().fsr_quality==quality);
         assert(config_editable().hp.quests==HP_QUESTS_MAX && config_editable().hp.quest[255].quest==50255);
+        assert(fabsf(g_fsr_lod_bias - (log2f((float)g_render_size[0] / g_fsr_output[0]) - 1.0f)) < .001f);
     }
+    // The upstream FSR mip bias must not change SGSR 2; the diagnostic override still wins.
+    fsr_saved.upscaler_method=UPSCALER_SGSR2;
+    assert(config_save(&fsr_saved,error,sizeof error));g_config=initial;config_load();
+    assert(fabsf(g_fsr_lod_bias-log2f((float)g_render_size[0]/g_fsr_output[0]))<.001f);
+    set_env("MHGU_FSR_LODBIAS", "-0.25");g_config=initial;config_load();
+    assert(fabsf(g_fsr_lod_bias+.25f)<.001f);unset_env("MHGU_FSR_LODBIAS");
+    fsr_saved.upscaler_method=UPSCALER_FSR3;
     fsr_saved.fsr=0;assert(config_save(&fsr_saved,error,sizeof error));
     assert(config_live_msaa()==1 && config_live_fxaa()==0); // Remains active until restart.
     g_config=initial;config_load();assert(config_live_msaa()==8 && config_live_fxaa()==1);

@@ -393,3 +393,13 @@ Before Q2RTX integration, require all of the following in the standalone tree:
   incorrect-alpha outputs;
 - camera-cut, resize, dynamic-resolution, and frame-ID reset tests; and
 - a single-queue acquire/generate/UI/present test on the RX 6800M.
+
+## MHGU correctness updates (Duo, 2027-01-01)
+
+Selectively imported from morerokk/MHGURecomp: `a628cf1` excludes protected memory
+in both allocation paths (portable context and AMD Vulkan backend); `217e803`
+clears New Locks before its first use and keeps it out of the discarded aliases.
+The source subset hashes are updated in `CURRENT_SHA256SUMS`. Host regression
+checks are in `tests/test_fsr_memory.cpp` and `tests/test_fsr_schedule.cpp`.
+`runtime/nvn/vulkan/fsr.c` also takes `200eec0`'s Lanczos-table capability hint;
+`778053c` supplies the FSR-only mip bias, keeping SGSR 2's prior ratio.

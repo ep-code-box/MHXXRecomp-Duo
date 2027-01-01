@@ -56,8 +56,7 @@ enum { K_ARTS3V, K_ARTS3H, K_MAP, K_ITEMBAR, K_STATUS, K_PALICO, K_TARGET, K_DPA
 static const Kind kinds[NKINDS] = {
     [K_ARTS3V] = {"arts3v", 2, 3, true, false, 3, {ARTS_ROW(0), ARTS_ROW(1), ARTS_ROW(2)}},
     [K_ARTS3H] = {"arts3h", 4, 1, true, true, 3, {ARTS_ROW(0), ARTS_ROW(1), ARTS_ROW(2)}},
-    // (the pieces of all of the minimap's views; the panel fits the map picture's outline, find_map, else this frame:
-    // the zone view's place)
+    // (the pieces of all minimap views; replay uses the fixed map_frame canvas)
     [K_MAP] = {"map", 2, 2, false, false, 1, {{105.0f, 900.0f, 60.0f, 1280.0f, 360.0f}}},
     [K_ITEMBAR] = {"itembar", 2, 1, false, false, 1, {{103.0f, 980.0f, 560.0f, 1280.0f, 720.0f}}},
     [K_STATUS] = {"status", 4, 1, false, false, 1, {{103.0f, 0.0f, 0.0f, 760.0f, 95.0f}}},
@@ -507,25 +506,10 @@ void bottom_hud_apply_mode(uint32_t *px, uint32_t w, uint32_t h) {
 }
 
 // ---- flush: the panels, the recorded draws, then the copy
-// The minimap this pass: the outline of its largest piece, the map picture, as far as the game's scissor shows it. The
-// zone view and the whole-area view (Y in the pause menu, after the map is taken) draw the same piece at the same place
-// with other vertices, and every area its own size: the panel fits what is drawn, on any map.
-static Source map_src;
-static bool map_src_found;
-static void find_map(const BottomDraw *d, int n) {
-    map_src_found = false;
-    float best = 0;
-    for (int i = 0; i < n; i++) {
-        if (placed[d[i].group / 3].kind != K_MAP && placed[d[i].group / 3].kind != K_MAP1) continue;
-        float x0 = fmaxf(d[i].outline[0], d[i].clip[0]), y0 = fmaxf(d[i].outline[1], d[i].clip[1]);
-        float x1 = fminf(d[i].outline[2], d[i].clip[2]), y1 = fminf(d[i].outline[3], d[i].clip[3]);
-        float area = (x1 - x0) * (y1 - y0);
-        if (x1 > x0 && y1 > y0 && area > best) best = area, map_src = (Source){105.0f, x0, y0, x1, y1}, map_src_found = true;
-    }
-    // (no map picture: before the map is taken from the supply box the whole-area view draws only its markers, which
-    // keep their place in the minimap's own frame)
-    if (best < 60.0f * 60.0f) map_src_found = false;
-}
+// Upstream c78afc1: the map canvas stays fixed even before the supply-box Map is taken.
+// Fitting the largest piece then zoomed the hunter's 128x128 zone and lost the other markers.
+// Duo's map and map1 share this source; their destination still follows the companion geometry.
+static const Source map_frame = {105.0f, 986.0f, 97.0f, 1242.0f, 353.0f};
 
 // A Hunter Art's two parts in its row (row 0; each next row 50 lower, hudtrace 2026-11-21): the name bar and the button
 // prompt left of it (ZL + the button). In the Art's box only the bar, as wide as the box, in its middle: the prompt is
@@ -548,8 +532,7 @@ static void replay(VkCommandBuffer cb, const BottomDraw *d) {
     if (!panel_enabled(d->group / 3)) return;
     int p = d->group / 3, sub = d->group % 3;
     const Source *g = &kinds[placed[p].kind].src[sub];
-    static const Source map_frame = {105.0f, 1030.0f, 130.0f, 1200.0f, 315.0f};
-    if (placed[p].kind == K_MAP || placed[p].kind == K_MAP1) g = map_src_found ? &map_src : &map_frame;
+    if (placed[p].kind == K_MAP || placed[p].kind == K_MAP1) g = &map_frame;
     float r[4];
     Fit f = screen_fit(img_w, img_h);
     part_rect(p, sub, r);
@@ -619,7 +602,6 @@ bool bottom_hud_flush(VkCommandBuffer cb, VkRenderPass rp, const VkFormat *color
             LOG("[bottom-hud] piece %d (panel %d part %d) count %u outline %.0f,%.0f..%.0f,%.0f clip %.0f,%.0f..%.0f,%.0f\n", i,
                 draws[i].group / 3, draws[i].group % 3, draws[i].count, draws[i].outline[0], draws[i].outline[1],
                 draws[i].outline[2], draws[i].outline[3], draws[i].clip[0], draws[i].clip[1], draws[i].clip[2], draws[i].clip[3]);
-    find_map(draws, n);
     for (int i = 0; i < n; i++) replay(cb, &draws[i]);
     vkCmdEndRenderPass(cb);
     vk_full_barrier(cb);
