@@ -6,6 +6,7 @@
 #include "app_actions.h"
 #include "cheats.h"
 #include "overlay.h"
+#include "updatecheck.h"
 #include "keymap.h"
 #include "modorder.h"
 #include "net/net.h"
@@ -2051,10 +2052,17 @@ std::vector<Row> main_rows() {
         r.back().help = tr("When a quest is over, the right stick's click (keyboard: Alt) skips the wait and the closing screens and goes to the results.");
         add_bool(r, "quest.skip.online", "R3 skip in multiplayer (all must press)", &c.quest_skip_online, ini("QuestClearSkipOnline"));
         r.back().help = tr("With other players: everyone returns at once when all the hunters in the quest have pressed R3. Until then the wait goes on as usual. Everyone needs this on.");
+#ifndef __ANDROID__
         add_choice(r, "updates", "Updates", c.updates, {tr("Ask"), tr("Auto"), tr("Off")},
                    [](int v) { c.updates = v; }, ini("Updates"));
+#endif
         add_bool(r, "update.notice", "Update notice in game", &c.update_notice, ini("UpdateNotice"));
+#ifdef __ANDROID__
+        r.back().help = tr("Checks this fork's releases in the background. No APK is downloaded or installed.");
+        action(r, "update.releases", tr("Open release page"), []() { SDL_OpenURL(update_release_url()); });
+#else
         r.back().help = tr("A small note at the bottom left while you play when a new version is out. Update from the launcher.");
+#endif
         add_bool(r, "bonus", "Bonus content", &c.bonus_content, ini("BonusContent"));
         add_bool(r, "backups", "Save backups", &c.backups_on, ini("Backups"));
         r.back().help = tr("Each time the game saves, the save's files are copied to a folder named after the date and time (the last 10 are kept). To restore one, close the game and copy its files into save_0.");

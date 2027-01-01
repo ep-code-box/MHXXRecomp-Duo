@@ -148,7 +148,7 @@ public class ImportActivity extends Activity {
     protected void onActivityResult(int request, int result, final Intent data) {
         super.onActivityResult(request, result, data);
         if (request == ALL_FILES) {  // back from Android's settings page for "All files access"
-            if (allFiles()) finishFolder();
+            if (allFiles()) { if (mode == PORTABLE) finishPortable(); else finishFolder(); }
             else if (mode == PORTABLE) end(CANCELLED);  // (not allowed: the usual choices instead)
             else fail("Without \"All files access\" the app can't use that folder, so " + (mode == GAME_FOLDER ? "nothing was changed." : "the save stays where it was."));
             return;
@@ -722,9 +722,9 @@ public class ImportActivity extends Activity {
     static File portableDir() { return new File(Environment.getExternalStorageDirectory(), "MHXXRecomp"); }
     private void portable() {
         folderPath = portableDir().getPath();
-        if (allFiles()) { finishFolder(); return; }
+        if (allFiles()) { finishPortable(); return; }
         dialog().setTitle(title())
-            .setMessage("기기의 MHXXRecomp 폴더에 게임 파일과 한글패치가 있어요. 복사하지 않고 그 자리에서 쓰려면 \"모든 파일 접근\" "
+            .setMessage("기기의 MHXXRecomp 폴더나 본인이 만든 tar 묶음을 사용하려면 \"모든 파일 접근\" "
                         + "허용이 필요해요. 다음 화면에서 이 앱을 켠 뒤 돌아와 주세요.")
             .setPositiveButton("계속", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
@@ -736,6 +736,119 @@ public class ImportActivity extends Activity {
             })
             .setNegativeButton("다른 방법으로", on(CANCELLED)).show();
     }
+    private void finishPortable() {
+        File dir = portableDir();
+        if (gameRoot(new File(dir, "data")) != null || gameRoot(dir) != null) finishFolder();
+        else unpackFound();
+    }
+    private static File findTar() {
+        List<File> roots = new ArrayList<>();
+        roots.add(Environment.getExternalStorageDirectory());
+        File[] vols = new File("/storage").listFiles();
+        if (vols != null) for (File v : vols) if (v.getName().matches("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) roots.add(v);
+        for (File r : roots)
+            for (File dir : new File[] {r, new File(r, "Download"), new File(r, "MHXXRecomp")}) {
+                File[] fs = dir.listFiles();
+                if (fs != null) for (File f : fs)
+                    if (f.isFile() && f.getName().toLowerCase(Locale.ROOT).startsWith("mhxxrecomp") && f.getName().toLowerCase(Locale.ROOT).endsWith(".tar")) return f;
+            }
+        return null;
+    }
+    private void unpackFound() {
+        final File tar = findTar();
+        if (tar == null) { end(CANCELLED); return; }  // (none: the usual choices)
+        final File home = getExternalFilesDir(null);
+        progress = dialog().setTitle(title()).setMessage(tar.getPath() + " 푸는 중…").setNegativeButton("멈추기", null).show();
+        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { stop = true; show("멈추는 중…"); }
+        });
+        new Thread(new Runnable() { @Override public void run() {
+            String error;
+            try { error = untar(tar, home); } catch (Exception e) { error = "풀다가 실패했어요: " + e.getMessage(); }
+            final String err = error;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                progress.dismiss();
+                if (stop) end(CANCELLED);
+                else if (err != null) fail(err);
+                else { picked = new File(home, "data").getPath(); useModsFolder(new File(home, "mods")); done("게임 파일과 한글패치를 풀었어요. " + tar.getName() + "은(는) 이제 지워도 돼요."); }
+            }});
+        }}, "untar").start();
+    }
+    private static long octal(byte[] h, int at, int n) {
+        if ((h[at] & 0x80) != 0) { long v = 0; for (int i = at + 1; i < at + n; i++) v = v << 8 | (h[i] & 255); return v; }  // (base-256)
+        long v = 0;
+        for (int i = at; i < at + n && h[i] != 0 && h[i] != ' '; i++) v = v * 8 + (h[i] - '0');
+        return v;
+    }
+    private static String text(byte[] h, int at, int n) {
+        int e = at; while (e < at + n && h[e] != 0) e++;
+        return new String(h, at, e - at, java.nio.charset.StandardCharsets.UTF_8);
+    }
+    // data/ and mods/ of the tar into home (ustar, with pax and GNU long names); null when done
+    private String untar(File tar, File home) throws IOException {
+        long total = tar.length(), done = 0, lastShown = 0;
+        byte[] h = new byte[512], buf = new byte[1 << 20];
+        String longName = null;
+        try (InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(tar), 1 << 20)) {
+            while (!stop) {
+                if (!fill(in, h, 512)) break;
+                done += 512;
+                boolean zero = true; for (byte b : h) if (b != 0) { zero = false; break; }
+                if (zero) break;
+                long size = octal(h, 124, 12);
+                if (size < 0 || size > total - done) return "파일 크기가 올바르지 않아요.";
+                char type = (char) h[156];
+                String name = text(h, 0, 100), prefix = text(h, 345, 155);
+                if (!prefix.isEmpty()) name = prefix + "/" + name;
+                if (type == 'x' || type == 'L') {  // the next entry's name
+                    if (size > 1024 * 1024) return "파일 이름 정보가 너무 커요.";
+                    byte[] d = new byte[(int) size]; if (!fill(in, d, d.length)) return "파일이 잘렸어요.";
+                    skip(in, pad(size)); done += size + pad(size);
+                    if (type == 'L') longName = text(d, 0, d.length);
+                    else for (String rec : new String(d, java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+                        int sp = rec.indexOf(' '), eq = rec.indexOf('=');
+                        if (sp > 0 && eq > sp && rec.substring(sp + 1, eq).equals("path")) longName = rec.substring(eq + 1);
+                    }
+                    continue;
+                }
+                if (longName != null) { name = longName; longName = null; }
+                while (name.startsWith("./")) name = name.substring(2);
+                boolean ours = (name.startsWith("data/") || name.startsWith("mods/")) && !name.contains("../")
+                    && !name.substring(name.lastIndexOf('/') + 1).startsWith("._");  // (a Mac's tar: its ._ files)
+                File out = new File(home, name);
+                if (ours && !out.getCanonicalPath().startsWith(home.getCanonicalPath() + File.separator))
+                    throw new IOException("묶음 바깥 경로에는 쓸 수 없어요.");
+                if (ours && type == '5') out.mkdirs();
+                else if (ours && (type == '0' || type == 0)) {
+                    out.getParentFile().mkdirs();
+                    try (java.io.OutputStream o = new java.io.FileOutputStream(out)) {
+                        for (long left = size; left > 0; ) {
+                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            if (n < 0) return "파일이 잘렸어요.";
+                            o.write(buf, 0, n); left -= n; done += n;
+                            if (stop) return null;
+                            if (done - lastShown > (64L << 20)) { lastShown = done; show(name.substring(0, Math.min(name.length(), 60)) + "\n" + (done * 100 / Math.max(1, total)) + "%"); }
+                        }
+                    }
+                    skip(in, pad(size)); done += pad(size);
+                    continue;
+                }
+                skip(in, size + pad(size)); done += size + pad(size);
+            }
+        }
+        if (stop) return null;
+        return new File(home, "data/exefs/main").isFile() && new File(home, "data/romfs").isDirectory() ? null
+            : "묶음 안에 data/exefs와 data/romfs가 없어요.";
+    }
+    private static long pad(long size) { return (512 - size % 512) % 512; }
+    private static boolean fill(InputStream in, byte[] b, int n) throws IOException {
+        for (int got = 0; got < n; ) { int r = in.read(b, got, n - got); if (r < 0) return false; got += r; }
+        return true;
+    }
+    private static void skip(InputStream in, long n) throws IOException {
+        while (n > 0) { long k = in.skip(n); if (k <= 0) { if (in.read() < 0) return; k = 1; } n -= k; }
+    }
+
     // the mods folder there for the game: env.txt (read at every start, runtime/platform/android.c), MHGU_MODS_DIR
     private void useModsFolder(File mods) {
         File env = new File(getExternalFilesDir(null), "env.txt");

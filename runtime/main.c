@@ -33,6 +33,7 @@
 #ifndef MHGU_NET_VERSION
 #define MHGU_NET_VERSION MHGU_VERSION
 #endif
+const char *g_build_version = MHGU_VERSION;  // release notifications use the full Duo version
 const char *g_port_version = MHGU_NET_VERSION;  // (runtime/net/ldn.c: players of another version can't play together)
 
 const char *g_game_dir = "game";  // folder holding exefs/ and romfs/ (the player's own dump)

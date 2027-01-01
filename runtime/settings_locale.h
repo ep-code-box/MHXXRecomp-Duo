@@ -5,6 +5,10 @@
 // Korean (language 2): the menu, its messages and the default ini's help lines. Untranslated text stays English.
 static inline const char *settings_text_ko(const char *english) {
     static const struct { const char *en, *ko; } messages[] = {
+        {"Open the release page from Settings > Misc after playing.", "게임을 마친 뒤 설정 → 기타에서 릴리스 페이지를 열어 주세요."},
+        {"Checks this fork's releases in the background. No APK is downloaded or installed.", "이 포크의 새 버전을 백그라운드로 확인합니다. APK를 내려받거나 설치하지 않습니다."},
+        {"Open release page", "릴리스 페이지 열기"},
+
         {"SETTINGS", "설정"},
         {"Save tools", "세이브 도구"},
         {"Build simulator", "시뮬 빌더"},
@@ -762,6 +766,10 @@ static inline const char *settings_text(int language, const char *english) {
     if (language == 2) return settings_text_ko(english);
     if (language != 1) return english;
     static const struct { const char *en, *es; } messages[] = {
+        {"Open the release page from Settings > Misc after playing.", "Abre la página de versiones en Ajustes > Varios al terminar."},
+        {"Checks this fork's releases in the background. No APK is downloaded or installed.", "Comprueba las versiones de este fork en segundo plano. No descarga ni instala APK."},
+        {"Open release page", "Abrir página de versiones"},
+
         {"SETTINGS", "OPCIONES"},
         {"Sections", "Secciones"},
         {"Display", "Pantalla"},

@@ -911,7 +911,11 @@ static void draw_update(float age, const char *version, float scale) {
     float alpha = std::clamp(std::min(age / .3f, (20.f - age) / 1.f), 0.f, 1.f);
     char title[96];
     snprintf(title, sizeof title, settings_text(config_language(), "New version %s"), version);
+#ifdef __ANDROID__
+    const char *text = settings_text(config_language(), "Open the release page from Settings > Misc after playing.");
+#else
     const char *text = settings_text(config_language(), "Update it from the launcher after playing.");
+#endif
     ImGuiViewport *vp = ImGui::GetMainViewport();
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 7 * scale, bar = 3 * scale;

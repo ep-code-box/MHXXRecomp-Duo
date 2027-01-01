@@ -245,11 +245,10 @@ bool android_import(int what, bool running) {
 // At the start, the game files missing or not right in data (msg): offers to import them or to use them where they are,
 // and data then says where they are. true: done, check again.
 bool android_offer_import(const char *msg, char *data, size_t size) {
-    // a fresh install with the MHXXRecomp folder on the device (the game files in data/, the Korean patch in mods/): used
+    // A fresh install: use the MHXXRecomp folder, or unpack the owner's tar as the personal build did. The folder is used
     // where it is, asked once (ImportActivity PORTABLE: "All files access", MHGU_MODS_DIR into env.txt)
     static bool portable_tried;
-    struct stat st;
-    if (!portable_tried && !strcmp(data, "data") && !stat("/storage/emulated/0/MHXXRecomp", &st) && S_ISDIR(st.st_mode)) {
+    if (!portable_tried && !strcmp(data, "data")) {
         portable_tried = true;
         if (android_import(8, false)) {
             char folder[sizeof pending_folder];

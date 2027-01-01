@@ -6,6 +6,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+const char *update_release_url(void);
 void update_check_start(void);  // (main.c, once)
 // The note to show now (SDL_GetTicksNS): the new version and how long it has shown (seconds)
 bool update_notice(uint64_t now, char *version, size_t size, float *age);

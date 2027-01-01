@@ -209,13 +209,13 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # players don't mistake its different behaviour for upstream's); multiplayer still matches the upstream release it is
 # based on. Update UPSTREAM_VERSION when merging a new upstream release.
 UPSTREAM_VERSION := 0.11.3
-VERSION ?= $(UPSTREAM_VERSION)-duo.168
+VERSION ?= $(UPSTREAM_VERSION)-duo.169
 
 # The display build may carry a platform-only suffix; wire compatibility is explicit.
 NET_VERSION ?= $(UPSTREAM_VERSION)
 
 RT_OBJ   = $(patsubst runtime/%.c,$(O)/rt/%.o,$(RT_SRC)) $(RT_CXX) $(O)/rt/overlay.o $(O)/rt/settings_panel.o $(O)/rt/simbuilder.o $(IMGUI_OBJ) \
-           $(O)/updater/sha256.o $(if $(ANDROID),,$(O)/updater/http.o $(O)/updater/json.o) $(ICON_RES) $(RNNOISE_OBJ)
+           $(O)/updater/sha256.o $(O)/updater/json.o $(if $(ANDROID),,$(O)/updater/http.o) $(ICON_RES) $(RNNOISE_OBJ)
 # RNNoise 0.1.1 (third_party/rnnoise, BSD): voice chat's noise suppression (runtime/voice.c)
 RNNOISE_SRC := $(addprefix third_party/rnnoise/src/,denoise.c rnn.c rnn_data.c pitch.c kiss_fft.c celt_lpc.c)
 RNNOISE_OBJ := $(patsubst third_party/rnnoise/src/%.c,$(O)/rnnoise/%.o,$(RNNOISE_SRC))
@@ -486,7 +486,7 @@ $(eval $(call FETCH,third_party/shaderc/SPIRV-Headers-$(SPIRV_VER).tar.gz,https:
 $(FFMPEG_DIR)/.built: $(FFMPEG_TAR)
 	rm -rf $(FFMPEG_DIR) && mkdir -p $(FFMPEG_DIR)/src
 	tar -xJf $< -C $(FFMPEG_DIR)/src --strip-components=1
-	cd $(FFMPEG_DIR)/src && ./configure --prefix="$(abspath $(FFMPEG_DIR))" --cc=$(FFMPEG_CC) $(FFMPEG_CONF) > ../configure.log \
+	cd $(FFMPEG_DIR)/src && CFLAGS= CXXFLAGS= CPPFLAGS= LDFLAGS= ./configure --prefix="$(abspath $(FFMPEG_DIR))" --cc=$(FFMPEG_CC) $(FFMPEG_CONF) > ../configure.log \
 	    || { tail -20 ../configure.log; exit 1; }
 	$(MAKE) -C $(FFMPEG_DIR)/src install > $(FFMPEG_DIR)/build.log || { tail -30 $(FFMPEG_DIR)/build.log; exit 1; }
 	touch $@

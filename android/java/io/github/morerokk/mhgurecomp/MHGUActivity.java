@@ -34,6 +34,8 @@ public class MHGUActivity extends SDLActivity {
     public static native boolean nativeDexKey();
     public static native String nativeDexShop();
     public static native String nativeDexTextPath(int table,boolean original);
+    // Called only by the native update worker, never on the Android UI thread.
+    public static String fetchRelease(String url) { return ReleaseHttp.get(url); }
     private DexCompanion dex;
 
     // Both sticks pressed together: with one screen, the companion over the game (DexCompanion.toggle). The presses

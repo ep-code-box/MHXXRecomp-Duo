@@ -13,6 +13,10 @@
 
 <img src="docs/images/duo/guide-quest.jpg" width="560" alt="듀오의 두 화면: 위는 게임, 아래는 퀘스트 지도와 정보">
 
+현재 공개 소스: **0.11.3-duo.169** · 멀티 호환 기준: **MHXX Recomp 0.11.3**.
+[릴리스와 변경 기록](https://github.com/ep-code-box/MHXXRecomp-Duo/releases/latest)에서 소스를 받을 수 있습니다.
+게임 코드가 들어가는 APK는 각자의 게임 파일로 직접 빌드합니다.
+
 원작 0.11.3 위에 다음을 더했습니다. 안드로이드 전용이며 PC 빌드는 원작과 같습니다. 날짜별 기록은 [docs/changelog/duo.md](docs/changelog/duo.md)에 있습니다.
 
 - **아래 화면 도감**: 듀오의 아래 화면에 현재 퀘스트, 키퀘 진행과 선행 의뢰(세이브의 완료 기록), 찜 목록. 게임패드 입력은 계속 위 게임으로 갑니다.
@@ -28,6 +32,8 @@
 - **장비 한글명**: 장비 화면과 같은 `ui/equipMsgData.arc`에서 활성 한글패치 이름을 읽습니다.
 - **아이템 한 번에 받기**: 보상 상자·교역·객원 헌터·주머니→상자에서 A 한 번으로 끝까지, B·방향키로 중단 (원작의 "누르는 동안만"과 다릅니다).
 - **아래 화면 선택 목록 튕김 수정**, 듀오용 드라이버(turnip) 선택과 Vulkan 로더.
+- **개인판 기능 통합**: 본인이 만든 `MHXXRecomp*.tar` 묶음 가져오기와 기존 `MHXXRecomp` 폴더를 복사 없이 쓰는 방법을 함께 지원합니다. 개인용/공개용은 같은 릴리스 소스를 사용합니다.
+- **업데이트 안내**: 실행 1분 뒤, 이후 30분마다 이 포크의 정식 릴리스를 백그라운드로 확인합니다. 새 버전은 게임 왼쪽 아래에 알리고, 설정 → 기타 → **릴리스 페이지 열기**에서 변경 내용을 볼 수 있습니다. **게임 중 업데이트 알림**으로 끌 수 있습니다. APK를 자동으로 내려받거나 설치하지 않습니다.
 - **L3+R3 도감 창**: 도감을 게임 위 4:3 창으로 띄웁니다. 듀오에서 시험했고, 두 화면이 없는 기기는 미확인입니다([설명서](docs/DUO_GUIDE.md#l3r3-도감을-게임-위에-띄우기)).
 
 **화면 예시** (아래 화면, 현재 퀘스트에 맞춰 자동으로 바뀝니다)
@@ -55,16 +61,20 @@
 make PLATFORM=android ABI=arm64-v8a DEVICE=duo   # 기기별: duo, duo-lite, thor(베이스/프로/맥스), thor-lite
 ```
 
-`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)와 60fps 근처가 나오는 처음 렌더 해상도(듀오 1280×720, 실측 58~59fps)입니다. 해상도는 게임 설정에서 언제든 바꿀 수 있고, 다른 기기 값은 추정이라 [안내서](docs/BUILD_DUO.md#화면이-느리거나-흐릴-때)대로 알려 주시면 고쳐 둡니다. 버전은 기본값이 `0.11.1-duo`, 멀티 버전은 `0.11.1`이에요.
+`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)와 60fps 근처가 나오는 처음 렌더 해상도(듀오 1280×720, 실측 58~59fps)입니다. 해상도는 게임 설정에서 언제든 바꿀 수 있고, 다른 기기 값은 추정이라 [안내서](docs/BUILD_DUO.md#화면이-느리거나-흐릴-때)대로 알려 주시면 고쳐 둡니다. 버전 기본값은 `0.11.3-duo.169`, 멀티 버전은 `0.11.3`입니다. 상대 PC도 MHXX Recomp 0.11.3을 사용해야 합니다.
 
 ---
+
+## 원작 PC판 참고 자료
+
+아래는 원작 PC판 안내입니다. Duo 설치와 업데이트는 위 포크 안내와 [Duo 설명서](docs/DUO_GUIDE.md)를 참고하세요.
 
 <h1 align="center">MHXX Recomp</h1>
 
 <p align="center"><b>몬스터헌터 더블크로스 Nintendo Switch Ver.</b>를 에뮬레이터 없이 PC에서 네이티브로 실행하는 포팅</p>
 
 <p align="center">
-  <a href="https://github.com/SDK1175/MHXXRecomp/releases/latest"><img src="https://img.shields.io/github/v/release/SDK1175/MHXXRecomp?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
+  <a href="https://github.com/ep-code-box/MHXXRecomp-Duo/releases/latest"><img src="https://img.shields.io/github/v/release/ep-code-box/MHXXRecomp-Duo?style=flat-square&label=release&labelColor=1d1e22&color=c58a2e" alt="최신 릴리스"></a>
   <img src="https://img.shields.io/badge/platform-Windows-c58a2e?style=flat-square&labelColor=1d1e22" alt="Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c58a2e?style=flat-square&labelColor=1d1e22" alt="MIT"></a>
   <a href="https://github.com/morerokk/MHGURecomp"><img src="https://img.shields.io/badge/based%20on-MHGU%20Recomp-1d1e22?style=flat-square" alt="MHGU Recomp 기반"></a>
