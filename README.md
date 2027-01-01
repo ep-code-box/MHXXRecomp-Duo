@@ -13,7 +13,7 @@
 
 <img src="docs/images/duo/guide-quest.jpg" width="560" alt="듀오의 두 화면: 위는 게임, 아래는 퀘스트 지도와 정보">
 
-현재 공개 소스: **0.11.3-duo.169** · 멀티 호환 기준: **MHXX Recomp 0.11.3**.
+현재 공개 소스: **0.11.3-duo.170** · 멀티 호환 기준: **MHXX Recomp 0.11.3**.
 [릴리스와 변경 기록](https://github.com/ep-code-box/MHXXRecomp-Duo/releases/latest)에서 소스를 받을 수 있습니다.
 게임 코드가 들어가는 APK는 각자의 게임 파일로 직접 빌드합니다.
 
@@ -61,7 +61,7 @@
 make PLATFORM=android ABI=arm64-v8a DEVICE=duo   # 기기별: duo, duo-lite, thor(베이스/프로/맥스), thor-lite
 ```
 
-`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)와 60fps 근처가 나오는 처음 렌더 해상도(듀오 1280×720, 실측 58~59fps)입니다. 해상도는 게임 설정에서 언제든 바꿀 수 있고, 다른 기기 값은 추정이라 [안내서](docs/BUILD_DUO.md#화면이-느리거나-흐릴-때)대로 알려 주시면 고쳐 둡니다. 버전 기본값은 `0.11.3-duo.169`, 멀티 버전은 `0.11.3`입니다. 상대 PC도 MHXX Recomp 0.11.3을 사용해야 합니다.
+`DEVICE`는 기기 CPU에 맞춘 게임 코드 최적화(-O2 + 그 CPU의 명령어)와 60fps 근처가 나오는 처음 렌더 해상도(듀오 1280×720, 실측 58~59fps)입니다. 해상도는 게임 설정에서 언제든 바꿀 수 있고, 다른 기기 값은 추정이라 [안내서](docs/BUILD_DUO.md#화면이-느리거나-흐릴-때)대로 알려 주시면 고쳐 둡니다. 버전 기본값은 `0.11.3-duo.170`, 멀티 버전은 `0.11.3`입니다. 상대 PC도 MHXX Recomp 0.11.3을 사용해야 합니다.
 
 ---
 

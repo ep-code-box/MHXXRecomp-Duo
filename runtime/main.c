@@ -300,8 +300,8 @@ int main(int argc, char **argv) {
         atexit(remove_running_flag);
     }
     engine_modules_init(MHGU_VERSION);  // (the ones engine_modules/enabled.txt lists: runtime/engine_module.c)
-    update_check_start();  // (a newer release noted in the game: updatecheck.c)
 #endif
+    update_check_start();  // both Android and desktop: the full build's release notices
     boot(g_game_dir);
     return ui_run();
 }
