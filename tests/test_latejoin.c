@@ -12,6 +12,7 @@ static bool online = true, occupied;
 static int hooks, fail_at, sent;
 static Hello last;
 uint64_t plat_now_ns(void) { return now; }
+bool ldn_crossplay(void) { return false; }
 bool ldn_net_up(void) { return online; }
 void rt_log(const char *fmt, ...) { (void)fmt; }
 int config_language(void) { return 0; }

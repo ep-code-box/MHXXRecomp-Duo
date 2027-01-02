@@ -8,6 +8,7 @@
 #include "arcmerge.h"
 
 #include <stdatomic.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,17 +120,30 @@ void arc_partial_stats(int *hits, int *reads) { *hits = g_part_hits, *reads = g_
 
 static bool arc_partial_read(const char *orig, const char *mod);
 bool arc_partial(const char *orig, const char *mod) {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
     if (!g_part_loaded) part_load();
+    pthread_mutex_unlock(&lock);
     uint64_t key = fnv_file(fnv_file(fnv(14695981039346656037ull, "p1", 2), orig), mod);
+    // Immutable once loaded. Keep both archive reads outside the log lock.
     for (int i = 0; i < g_npart; i++)
-        if (g_part[i].key == key) return g_part_hits++, g_part[i].partial;
+        if (g_part[i].key == key) {
+            pthread_mutex_lock(&lock);
+            g_part_hits++;
+            pthread_mutex_unlock(&lock);
+            return g_part[i].partial;
+        }
+    pthread_mutex_lock(&lock);
     g_part_reads++;
+    pthread_mutex_unlock(&lock);
     bool partial = arc_partial_read(orig, mod);
+    pthread_mutex_lock(&lock);
     if (!g_part_out) {
         mkdir("cache", 0755);
         g_part_out = fopen(PART_CACHE, "a");
     }
     if (g_part_out) fprintf(g_part_out, "%016llx %d\n", (unsigned long long)key, partial), fflush(g_part_out);
+    pthread_mutex_unlock(&lock);
     return partial;
 }
 

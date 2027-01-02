@@ -106,9 +106,71 @@ static Dir *scan(const char *path, const char *name, int depth) {
     return dir;
 }
 
+// Like GU's merge_ahead, process independent archives within one layer only.
+// Keep the original MHXX cache keys, GU texture conversion and layer order.
+static bool merge_arc_file(File *d, File *f) {
+    char merged[1200];
+    // (two mods' archives: both's changes. One with only some of the game's entries: those over the rest)
+    if ((d->orig || arc_partial(d->path, f->path)) &&
+        arc_merge(d->orig ? d->orig : d->path, d->path, f->path, merged, sizeof merged)) {
+        struct stat st;
+        if (!stat(merged, &st)) {
+            if (!d->orig) d->orig = strdup(d->path);
+            free(d->path);
+            d->path = strdup(merged);
+            d->size = (uint64_t)st.st_size;
+            return true;
+        }
+    }
+    // (a damaged archive, or cache/ couldn't be written: what was there is left. An archive with only some of
+    // the game's files must never stand in for it: a hunter whose body.arc held an HD mod's textures alone had
+    // no body model, so no skeleton either, and couldn't move until the next start)
+    if (arc_partial(d->orig ? d->orig : d->path, f->path)) {
+        static atomic_int warnings;
+        int told = atomic_fetch_add(&warnings, 1) + 1;
+        if (told <= 20)
+            LOG("[mods] %s holds only some of the game's files and could not be merged over %s: left out%s\n",
+                f->path, d->path, told == 20 ? " (more like it: not logged)" : "");
+        return false;
+    }
+    if (!d->orig) d->orig = strdup(d->path);
+    free(d->path);
+    d->path = strdup(f->path);
+    d->size = f->size;
+    return true;
+}
+
+#define ARC_BATCH 32
+typedef struct { File *dst, *src; bool changed; } ArcJob;
+typedef struct { ArcJob jobs[ARC_BATCH]; int count; atomic_int next; } ArcBatch;
+
+static void *arc_worker(void *arg) {
+    ArcBatch *b = arg;
+    for (;;) {
+        int i = atomic_fetch_add(&b->next, 1);
+        if (i >= b->count) return NULL;
+        ArcJob *j = &b->jobs[i];
+        j->changed = merge_arc_file(j->dst, j->src);
+    }
+}
+
+static int finish_arcs(ArcBatch *b) {
+    if (!b->count) return 0;
+    // Limit peak memory on handhelds to one additional concurrent merge.
+    atomic_store(&b->next, 0);
+    pthread_t thread;
+    bool parallel = b->count >= 4 && pthread_create(&thread, NULL, arc_worker, b) == 0;
+    arc_worker(b);
+    if (parallel) pthread_join(thread, NULL);
+    int changed = 0;
+    for (int i = 0; i < b->count; ++i) changed += b->jobs[i].changed;
+    b->count = 0;
+    return changed;
+}
+
 // overlay `src` onto `dst`: its files replace or join dst's, its folders merge. Names match in any case (a mod's
 // nativenx/ is the game's nativeNX/: Windows doesn't tell them apart either); the game's own spelling stays.
-static int merge(Dir *dst, Dir *src) {
+static int merge_dir(Dir *dst, Dir *src, ArcBatch *batch) {
     int changed = 0;
     for (int i = 0; i < src->nfiles; i++) {
 #ifdef __ANDROID__
@@ -125,29 +187,19 @@ static int merge(Dir *dst, Dir *src) {
         if (k < dst->nfiles) {
             File *d = dst->files[k];
             size_t nl = strlen(f->name);
-            char merged[1200];
-            // (two mods' archives: both's changes. One with only some of the game's entries: those over the rest)
             bool arc = nl > 4 && !strcasecmp(f->name + nl - 4, ".arc");
-            if (arc && (d->orig || arc_partial(d->path, f->path)) &&
-                arc_merge(d->orig ? d->orig : d->path, d->path, f->path, merged, sizeof merged)) {
-                struct stat st;
-                if (!stat(merged, &st)) {
-                    if (!d->orig) d->orig = strdup(d->path);
-                    free(d->path);
-                    d->path = strdup(merged);
-                    d->size = (uint64_t)st.st_size;
-                    changed++;
-                    continue;
+            if (arc) {
+                // Case aliases can refer to the same destination on Android.
+                // Complete its previous change before taking another snapshot.
+                for (int j = 0; j < batch->count; ++j)
+                    if (batch->jobs[j].dst == d) { changed += finish_arcs(batch); break; }
+                if (f->size > 8*1024*1024 || d->size > 8*1024*1024) {
+                    changed += finish_arcs(batch);
+                    changed += merge_arc_file(d, f);
+                } else {
+                    batch->jobs[batch->count++] = (ArcJob){d, f, false};
+                    if (batch->count == ARC_BATCH) changed += finish_arcs(batch);
                 }
-            }
-            // (a damaged archive, or cache/ couldn't be written: what was there is left. An archive with only some of
-            // the game's files must never stand in for it: a hunter whose body.arc held an HD mod's textures alone had
-            // no body model, so no skeleton either, and couldn't move until the next start)
-            if (arc && arc_partial(d->orig ? d->orig : d->path, f->path)) {
-                static int told;
-                if (told++ < 20)
-                    LOG("[mods] %s holds only some of the game's files and could not be merged over %s: left out%s\n",
-                        f->path, d->path, told == 20 ? " (more like it: not logged)" : "");
                 continue;
             }
             if (!d->orig) d->orig = strdup(d->path);
@@ -170,9 +222,15 @@ static int merge(Dir *dst, Dir *src) {
             n->name = strdup(s->name);
             add_dir(dst, n);
         }
-        changed += merge(dst->dirs[k], s);
+        changed += merge_dir(dst->dirs[k], s, batch);
     }
     return changed;
+}
+
+static int merge(Dir *dst, Dir *src) {
+    ArcBatch b = {0};
+    int n = merge_dir(dst, src, &b);
+    return n + finish_arcs(&b);
 }
 
 static void sort_tree(Dir *d) {

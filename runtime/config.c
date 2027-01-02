@@ -427,6 +427,23 @@ static const char DEFAULT_INI[] =
     "PadDpadRight = Default\n"
     "PadLeftStickClick = Default\n"
     "PadRightStickClick = Default\n"
+    "HuntControls = Off\n"
+    "HuntPadA = Default\n"
+    "HuntPadB = Default\n"
+    "HuntPadX = Default\n"
+    "HuntPadY = Default\n"
+    "HuntPadL = Default\n"
+    "HuntPadR = Default\n"
+    "HuntPadZL = Default\n"
+    "HuntPadZR = Default\n"
+    "HuntPadPlus = Default\n"
+    "HuntPadMinus = Default\n"
+    "HuntPadDpadUp = Default\n"
+    "HuntPadDpadDown = Default\n"
+    "HuntPadDpadLeft = Default\n"
+    "HuntPadDpadRight = Default\n"
+    "HuntPadLeftStickClick = Default\n"
+    "HuntPadRightStickClick = Default\n"
     "\n"
     "[Multiplayer]\n"
     "; Which port to host/join hubs on (TCP and UDP). A change counts from the next hub you host or search for\n"
@@ -461,10 +478,18 @@ static const char DEFAULT_INI[] =
     "ShareFriendCode = Off\n"
     "; With HubConsent, send my code and saved friend codes to a compatible server for mutual status and invites.\n"
     "FriendPresence = Off\n"
+    "; Allow contacts on my list to see my code as a request, and receive requests from others.\n"
+    "FriendRequests = Off\n"
+    "; Host only, remove incompatible gear after 10 seconds in town (restart required).\n"
+    "AutoRemoveGear = Off\n"
     "; Experimental melee, bow and bowgun hit reports. Trusted peers only. Restart required.\n"
     "LagCompensation = Off\n"
     "; Experimental MHXX late join. All hunters need it enabled. Restart required.\n"
     "LateJoin = Off\n"
+    "; Optional MHXX 1.5.1 RyuLDN servers (host:port, comma separated). Empty disables the transport.\n"
+    "RyuServers =\n"
+    "RyuHost =\n"
+    "RyuPassphrase =\n"
     "FriendCode =\n"
     "FriendList =\n"
     "\n"
@@ -763,6 +788,7 @@ static bool parse_aspect(const char *v, float *out) {
     "Default,None,South|cross,East|circle,West|square,North|triangle,LB|leftshoulder|l1,RB|rightshoulder|r1,"         \
     "LT|lefttrigger|l2,RT|righttrigger|r2,Start|options|menu,Back|select|view|share,DpadUp,DpadDown,DpadLeft,"        \
     "DpadRight,LeftStick|l3|ls,RightStick|r3|rs,Paddle1,Paddle2,Paddle3,Paddle4,Misc|capture,Touchpad"
+#define HUNT(key, pad) {"Controller", "Hunt" key, SET_CHOICE, F(hunt_binds[pad]), 0, 0, 0, PAD_SOURCES, NULL, false, ERR_PAD}
 #define PAD(key, pad) {"Controller", key, SET_CHOICE, F(pad_binds[pad]), 0, 0, 0, PAD_SOURCES, NULL, false, ERR_PAD}
 static const int anchor_values[] = {UI_CENTER, UI_21_9, UI_32_9, UI_EDGES}, msaa_values[] = {1, 2, 4, 8};
 const ConfigSetting g_settings[] = {
@@ -827,6 +853,12 @@ const ConfigSetting g_settings[] = {
     PAD("PadMinus", PAD_MINUS), PAD("PadDpadUp", PAD_DPAD_UP), PAD("PadDpadDown", PAD_DPAD_DOWN),
     PAD("PadDpadLeft", PAD_DPAD_LEFT), PAD("PadDpadRight", PAD_DPAD_RIGHT), PAD("PadLeftStickClick", PAD_LSTICK),
     PAD("PadRightStickClick", PAD_RSTICK),
+    ON_OFF("Controller", "HuntControls", hunt_controls, false),
+    HUNT("PadA", PAD_A), HUNT("PadB", PAD_B), HUNT("PadX", PAD_X), HUNT("PadY", PAD_Y), HUNT("PadL", PAD_L),
+    HUNT("PadR", PAD_R), HUNT("PadZL", PAD_ZL), HUNT("PadZR", PAD_ZR), HUNT("PadPlus", PAD_PLUS),
+    HUNT("PadMinus", PAD_MINUS), HUNT("PadDpadUp", PAD_DPAD_UP), HUNT("PadDpadDown", PAD_DPAD_DOWN),
+    HUNT("PadDpadLeft", PAD_DPAD_LEFT), HUNT("PadDpadRight", PAD_DPAD_RIGHT), HUNT("PadLeftStickClick", PAD_LSTICK),
+    HUNT("PadRightStickClick", PAD_RSTICK),
     {"Multiplayer", "Port", SET_INT, F(ldn_port), 0, 1, 65535, NULL, NULL, false, ERR_NET},
     {"Android", "SaveFolder", SET_TEXT, F(save_dir), sizeof g_config.save_dir, 0, 0, NULL, NULL, true, ERR_FOLDER},
     {"Android", "VulkanDriver", SET_CHOICE, F(android_driver), 0, 0, 0, "System,TurnipV32,TurnipDuo51", NULL, true, ERR_MISC},
@@ -838,6 +870,11 @@ const ConfigSetting g_settings[] = {
     {"Multiplayer", "Key", SET_TEXT, F(ldn_key), sizeof g_config.ldn_key, 0, 0, NULL, NULL, false, ERR_SERVER},
     ON_OFF("Multiplayer", "LagCompensation", lag_compensation, true),
     ON_OFF("Multiplayer", "LateJoin", late_join, true),
+    {"Multiplayer", "RyuServers", SET_TEXT, F(ldn_ryu_servers), sizeof g_config.ldn_ryu_servers, 0, 0, NULL, NULL, true, ERR_NET},
+    {"Multiplayer", "RyuHost", SET_TEXT, F(ldn_ryu_host), sizeof g_config.ldn_ryu_host, 0, 0, NULL, NULL, true, ERR_NET},
+    {"Multiplayer", "RyuPassphrase", SET_TEXT, F(ldn_ryu_pass), sizeof g_config.ldn_ryu_pass, 0, 0, NULL, NULL, true, ERR_NET},
+    ON_OFF("Multiplayer", "AutoRemoveGear", auto_remove_gear, true),
+    ON_OFF("Multiplayer", "FriendRequests", friend_requests, false),
     ON_OFF("Multiplayer", "FriendPresence", friend_presence, false),
     ON_OFF("Multiplayer", "ShareFriendCode", share_friend_code, false),
     {"Multiplayer", "FriendCode", SET_TEXT, F(friend_code), sizeof g_config.friend_code, 0, 0, NULL, NULL, false, ERR_NET},
@@ -1099,6 +1136,7 @@ bool config_valid(const ConfigSetting *s, const Config *c) {
     }
     case SET_TEXT: {  // (one line, and no comment character: the file would read it back cut short)
         const char *t = (const char *)c + s->field;
+        if (t == c->ldn_ryu_pass && (!memchr(t, 0, s->field2) || !config_ryu_pass_valid(t))) return false;
         return memchr(t, 0, s->field2) && !strpbrk(t, "\r\n;#");
     }
     case SET_KEYS: {

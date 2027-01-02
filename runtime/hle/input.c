@@ -67,6 +67,7 @@ static void fill_state(Cpu *c) {
     emsync_tick();  // (multiplayer small monster sync: on the game's thread, once a frame is plenty)
     hub_friends_tick();
     duo_presence_tick();
+    hubgear_tick();
     voice_tick();   // (voice chat: its devices opened in a network with it on, closed out of one)
     hpscale_tick();  // (the hub host's [Monster HP] settings to the others)
     latejoin_tick(c);

@@ -47,7 +47,7 @@ static SDL_AtomicInt live_combo;
 static SDL_AtomicInt live_chat_key;
 static SDL_AtomicInt menu_chord = {1};
 // [Controller]
-static SDL_AtomicInt live_pad[PAD_BINDS];
+static SDL_AtomicInt live_pad[PAD_BINDS], hunt_pad[PAD_BINDS], hunt_enabled, quest_active;
 // [Mouse]
 static SDL_AtomicInt live_mouse;
 // [Keybinds]
@@ -130,14 +130,18 @@ static void publish_live(const Config *c, bool all) {
         live_hp = c->hp;
         SDL_UnlockSpinlock(&live_hp_lock);
     }
-    for (int i = 0; i < PAD_BINDS; i++)
+    for (int i = 0; i < PAD_BINDS; i++) {
         if (all || c->pad_binds[i] != saved.pad_binds[i]) SDL_SetAtomicInt(&live_pad[i], c->pad_binds[i]);
+        if (all || c->hunt_binds[i] != saved.hunt_binds[i]) SDL_SetAtomicInt(&hunt_pad[i], c->hunt_binds[i]);
+    }
+    SDL_SetAtomicInt(&hunt_enabled, c->hunt_controls);
     for (int i = 0; i < BINDS; i++)
         for (int k = 0; k < BIND_KEYS; k++)
             if (all || c->binds[i][k] != saved.binds[i][k]) SDL_SetAtomicInt(&live_binds[i][k], c->binds[i][k]);
     SDL_LockSpinlock(&live_ldn_lock);
     memset(&live_presence, 0, sizeof live_presence);
     if (c->hub_consent && c->friend_presence && hub_normalize(c->friend_code, live_presence.code)) {
+        live_presence.requests = c->friend_requests != 0;
         SDL_strlcpy(live_presence.list, c->friend_list, sizeof live_presence.list);
         SDL_strlcpy(live_presence.server, c->ldn_server, sizeof live_presence.server);
         SDL_strlcpy(live_presence.key, c->ldn_key, sizeof live_presence.key);
@@ -199,7 +203,12 @@ int config_live_fxaa(void) { return runtime_fsr ? 0 : SDL_GetAtomicInt(&live_fxa
 int config_live_msaa(void) { return runtime_fsr ? 1 : SDL_GetAtomicInt(&live_msaa); }
 int config_live_vsync(void) { return SDL_GetAtomicInt(&live_vsync); }
 int config_live_menu_confirm(void) { return SDL_GetAtomicInt(&live_menu_confirm); }
-int config_live_pad_bind(int pad) { return pad >= 0 && pad < PAD_BINDS ? SDL_GetAtomicInt(&live_pad[pad]) : 0; }
+void config_pad_quest(bool active) { SDL_SetAtomicInt(&quest_active, active); }
+int config_live_pad_bind(int pad) {
+    if (pad < 0 || pad >= PAD_BINDS) return 0;
+    bool hunt = SDL_GetAtomicInt(&hunt_enabled) && SDL_GetAtomicInt(&quest_active);
+    return SDL_GetAtomicInt(hunt ? &hunt_pad[pad] : &live_pad[pad]);
+}
 int config_live_face_buttons(void) { return SDL_GetAtomicInt(&live_face); }
 int config_live_stick_camera_smoothing(void) { return SDL_GetAtomicInt(&live_stick_camera_smoothing); }
 int config_live_background_input(void) { return SDL_GetAtomicInt(&live_background); }

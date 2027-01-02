@@ -51,6 +51,8 @@ typedef struct {
     int status, count, guests;
     struct { uint32_t ip, token; char name[33]; } guest[8];
     DuoPeer peers[15];
+    int pending;
+    char requests[15][17];
     bool host, locked;
     uint8_t session[16];
 } DuoLobby;
@@ -59,6 +61,7 @@ void duo_friend_action(const char *code, bool invite);
 void duo_remove_guest(const uint8_t session[16], uint32_t ip, uint32_t token);
 void duo_lock_hub(const uint8_t session[16], bool lock);
 void duo_presence_tick(void);
+void hubgear_tick(void);
 void hub_new_code(char out[17]);
 void hub_friends_tick(void);
 int hub_friends_list(HubFriend out[HUB_RECENT]);

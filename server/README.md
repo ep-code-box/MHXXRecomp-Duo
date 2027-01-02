@@ -13,6 +13,16 @@ hubs of the same port version, no Ryujinx players).
 
 One small executable, no database, no configuration file. Uses one port, TCP and UDP (default 39510).
 
+## Optional friend requests (174)
+
+Both players must enable presence and requests on a server running this version.
+Version 2 of the presence payload appends a count and up to 15 sorted, 16-byte
+requester codes to the **reply**. The sender has listed the recipient and the
+recipient has not yet listed the sender. Both must be in the same matchmaking
+scope. Visits expire after 35 seconds. Accepting adds a local entry on save.
+Ignoring suppresses the request until restart. Codes are self-reported and
+never grant entry privileges. Version 1 clients retain their original format.
+
 ## Optional Duo friends (173)
 
 Deploy the server from this version to enable mutual presence and invitations.

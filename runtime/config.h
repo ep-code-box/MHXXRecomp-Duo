@@ -3,6 +3,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
+
+static inline bool config_ryu_pass_valid(const char *s) {
+    return !*s || (strlen(s) == 16 && !strncmp(s, "Ryujinx-", 8) &&
+                   strspn(s + 8, "0123456789ABCDEFabcdef") == 8);
+}
 
 #ifdef __ANDROID__
 #define MHGU_DUAL_SCREEN 1
@@ -127,7 +133,9 @@ typedef struct {
     int combo_window;         // [Controls] ComboInputWindow: COMBO_*, how long a press waits for a second button
     char ldn_server[256];     // [Multiplayer] Server: hub server for internet hubs (host[:port]); "" the default, "Off" none
     int late_join;            // experimental, restart required
-    int share_friend_code, friend_presence, lag_compensation;
+    char ldn_ryu_servers[256], ldn_ryu_host[256], ldn_ryu_pass[32];
+    int auto_remove_gear;
+    int share_friend_code, friend_presence, friend_requests, lag_compensation;
     char friend_code[17], friend_list[256];  // Duo opt-in hub identification, space-separated favourites
     int hub_consent;          // [Multiplayer] HubConsent: the player agreed to what the hub server keeps (net/ldn.c: none
                               // of its requests is sent without it; the launcher asks once, the Network page can change it)
@@ -139,6 +147,7 @@ typedef struct {
     int texture_pack;         // [Graphics] TexturePack: TEXPACK_*, which of textures/load/ is used (nvn/vulkan/texpack.c)
     int anisotropy;           // [Graphics] Anisotropy: 0 the game's own, 1..4 at least 2x / 4x / 8x / 16x (nvn/vulkan/textures.c)
     int smooth_gradients;     // [Graphics] SmoothGradients: the game's RGBA8 render targets as RGBA16 (nvn/vulkan/textures.c)
+    int hunt_controls, hunt_binds[PAD_BINDS];
     int pad_binds[PAD_BINDS];     // [Controller]: PAD_* -> PAD_SRC_* (0: the usual button)
     int binds[BINDS][BIND_KEYS];  // [Keybinds]: BIND_* -> its keys (an SDL scancode or KEY_MOUSE + button; 0 none)
     int menu_theme;           // [Application] Theme: THEME_*, the settings menu's colours (runtime/settings_panel.cpp)
@@ -214,7 +223,7 @@ typedef struct {
     bool restart;               // takes effect at the next start, not at once
     const char *error;          // config_validate's message for a bad value (English: settings_locale.h translates)
 } ConfigSetting;
-#define CONFIG_SETTINGS_MAX 192
+#define CONFIG_SETTINGS_MAX 224
 extern const ConfigSetting g_settings[];
 extern const int g_nsettings;
 const ConfigSetting *config_setting(const char *key);  // by key or another spelling of it; NULL: none
@@ -254,6 +263,7 @@ int config_live_background_input(void);
 int config_live_combo_window(void);
 int config_live_chat_key(void);  // [Controls] ChatKey as an SDL scancode (0: none)
 int config_live_bind(int bind, int slot);  // [Keybinds]: one of BIND_*'s keys (Config.binds)
+void config_pad_quest(bool active);
 int config_live_pad_bind(int pad);         // [Controller]: PAD_*'s PAD_SRC_* (Config.pad_binds)
 int config_live_fxaa_mode(void);
 int config_live_smooth_gradients(void);
@@ -274,6 +284,7 @@ int config_live_share_urgent(void);    // [Multiplayer] ShareUrgentCredit
 typedef struct {
     char server[sizeof g_config.ldn_server], key[sizeof g_config.ldn_key];
     char code[17], list[256];
+    bool requests;
 } FriendSettings;
 bool config_live_presence(FriendSettings *out);
 bool config_live_friend_code(char out[17]);

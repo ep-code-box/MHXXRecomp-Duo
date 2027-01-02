@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"sort"
 	"strings"
 	"time"
 )
@@ -22,11 +23,12 @@ type friendKey struct {
 	code  string
 }
 type friendVisit struct {
-	pid    string
-	until  time.Time
-	list   map[string]bool
-	invite string
-	hub    uint64
+	requests bool
+	pid      string
+	until    time.Time
+	list     map[string]bool
+	invite   string
+	hub      uint64
 }
 
 func validCode(code string) bool {
@@ -44,14 +46,14 @@ func validCode(code string) bool {
 // v1, count, code[16], hosted session[16], invitation target[16], saved codes.
 // Answer in request order: v1, count, repeated (flags, little-endian hub id).
 func (s *Server) presence(proto uint16, room [16]byte, pid string, b []byte, now time.Time) ([]byte, uint32) {
-	if len(b) < 50 || b[0] != 1 || b[1] > 15 || len(b) != 50+16*int(b[1]) {
+	if len(b) < 50 || (b[0] != 1 && b[0] != 2) || b[1] > 15 || len(b) != 50+16*int(b[1]) {
 		return nil, errBadReq
 	}
 	me := friendKey{proto, room, string(b[2:18])}
 	if !validCode(me.code) {
 		return nil, errBadReq
 	}
-	v := friendVisit{pid: pid, until: now.Add(friendTTL), list: make(map[string]bool)}
+	v := friendVisit{requests: b[0] == 2, pid: pid, until: now.Add(friendTTL), list: make(map[string]bool)}
 	for i := 50; i < len(b); i += 16 {
 		code := string(b[i : i+16])
 		if !validCode(code) || code == me.code || v.list[code] {
@@ -92,7 +94,7 @@ func (s *Server) presence(proto uint16, room [16]byte, pid string, b []byte, now
 		s.friends = make(map[friendKey]friendVisit)
 	}
 	s.friends[me] = v
-	out := []byte{1, b[1]}
+	out := []byte{b[0], b[1]}
 	for i := 50; i < len(b); i += 16 {
 		other := s.friends[friendKey{proto, room, string(b[i : i+16])}]
 		var flags byte
@@ -108,6 +110,24 @@ func (s *Server) presence(proto uint16, room [16]byte, pid string, b []byte, now
 			}
 		}
 		out = append(append(out, flags), u64(id)...)
+	}
+	// v2 peers consent to revealing their code to contacts they added.
+	// Never expose the presence or hub of a one-way contact.
+	if v.requests {
+		var pending []string
+		for k, other := range s.friends {
+			if k.proto == proto && k.room == room && other.requests && other.list[me.code] && !v.list[k.code] {
+				pending = append(pending, k.code)
+			}
+		}
+		sort.Strings(pending)
+		if len(pending) > 15 {
+			pending = pending[:15]
+		}
+		out = append(out, byte(len(pending)))
+		for _, code := range pending {
+			out = append(out, code...)
+		}
 	}
 	return out, 0
 }

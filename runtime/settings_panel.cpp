@@ -104,6 +104,7 @@ struct State {
     int capture_bind = -1;     // the keybind (BIND_*) a key is being chosen for; -1: the chat key
     bool capture_add = false;  // the key chosen is that keybind's second, else its only one
     int leave_to = 0;               // View::Exit: 0 the desktop, 1 the launcher (mhxx-launcher)
+    bool edit_hunt = false;
     int capture_pad = 0;            // the Switch button (PAD_*) a controller button is being chosen for
     uint64_t capture_pad_since = 0;  // when that began (SDL_GetTicksNS): it gives up after PAD_CAPTURE_SECONDS
     uint64_t remove_deadline = 0;
@@ -362,6 +363,8 @@ bool equal(const Config &a, const Config &b) {
     SAME(hub_consent);
     SAME(share_friend_code);
     SAME(friend_presence);
+    SAME(friend_requests);
+    SAME(auto_remove_gear);
     SAME(late_join);
     SAME(lag_compensation);
     if (strcmp(a.friend_code, b.friend_code) || strcmp(a.friend_list, b.friend_list)) return false;
@@ -404,11 +407,15 @@ bool equal(const Config &a, const Config &b) {
     SAME(hp.village);
     SAME(hp.stagger);
     SAME(hp.quests);
+    SAME(hunt_controls);
 #undef SAME
+    if (memcmp(a.hunt_binds, b.hunt_binds, sizeof a.hunt_binds)) return false;
     if (memcmp(a.pad_binds, b.pad_binds, sizeof a.pad_binds))
         return false;
     if (memcmp(a.binds, b.binds, sizeof a.binds))
         return false;
+    if (strcmp(a.ldn_ryu_servers, b.ldn_ryu_servers) || strcmp(a.ldn_ryu_host, b.ldn_ryu_host) ||
+        strcmp(a.ldn_ryu_pass, b.ldn_ryu_pass)) return false;
     if (strcmp(a.ldn_join, b.ldn_join) || strcmp(a.nickname, b.nickname) || strcmp(a.ldn_server, b.ldn_server) || strcmp(a.ldn_key, b.ldn_key) ||
         strcmp(a.chat_key, b.chat_key) || strcmp(a.talk_key, b.talk_key) || strcmp(a.save_dir, b.save_dir) || strcmp(a.save_location, b.save_location) || strcmp(a.game_dir, b.game_dir))
         return false;
@@ -913,8 +920,9 @@ static int pad_code(int source) {
     return source >= PAD_SRC_SOUTH && source < PAD_SRCS ? 0x2000 + codes[source - PAD_SRC_SOUTH] : 0;
 }
 
-static int effective_pad(int button) {
-    int src = s.draft.pad_binds[button];
+static int *draft_pad() { return s.edit_hunt ? s.draft.hunt_binds : s.draft.pad_binds; }
+int effective_pad(int button) {
+    int src = draft_pad()[button];
     if (src != PAD_SRC_DEFAULT) return src;
     if (button <= PAD_Y && (s.draft.face_buttons == FACE_POSITION || host_pad_layout() == 1))
         button ^= 1;
@@ -985,12 +993,12 @@ void padbind_rows(std::vector<Row> &r) {
         Row row;
         row.id = "pad." + std::to_string(i);
         row.title = tr(pad_titles[i]);
-        keyed(row, ini(pad_ini_keys[i]));
-        int src = std::clamp(s.draft.pad_binds[i], 0, (int)names.size() - 1);
+        keyed(row, s.edit_hunt ? (std::string(ini("Hunt")) + pad_ini_keys[i]).c_str() : pad_ini_keys[i]);
+        int src = std::clamp(draft_pad()[i], 0, (int)names.size() - 1);
         row.value = names[src];
         if (src >= PAD_SRC_SOUTH)
             for (int j = 0; j < PAD_BINDS; j++)
-                if (j != i && s.draft.pad_binds[j] == src) {
+                if (j != i && draft_pad()[j] == src) {
                     row.value += std::string(" (") + tr("in use:") + " " + tr(pad_titles[j]) + ")";
                     row.warn = true;
                     break;
@@ -1002,14 +1010,14 @@ void padbind_rows(std::vector<Row> &r) {
                 if (v == 0)
                     capture_pad(i);
                 else
-                    s.draft.pad_binds[i] = v == 1 ? PAD_SRC_DEFAULT : PAD_SRC_NONE;
+                    draft_pad()[i] = v == 1 ? PAD_SRC_DEFAULT : PAD_SRC_NONE;
             });
         };
         r.push_back(std::move(row));
     }
     action(r, "pad.reset", tr("Reset controller buttons"), []() {
         Config f = config_defaults();
-        memcpy(s.draft.pad_binds, f.pad_binds, sizeof f.pad_binds);
+        memcpy(draft_pad(), f.pad_binds, sizeof f.pad_binds);
     });
     action(r, "pad.back", tr("Back"), []() { pop(); });
 }
@@ -1066,12 +1074,16 @@ void reset_section() {
         c.mouse_sensitivity = f.mouse_sensitivity;
         SDL_strlcpy(c.chat_key, f.chat_key, sizeof c.chat_key);
         memcpy(c.binds, f.binds, sizeof c.binds);
+        c.hunt_controls = f.hunt_controls;
+        memcpy(c.hunt_binds, f.hunt_binds, sizeof c.hunt_binds);
         memcpy(c.pad_binds, f.pad_binds, sizeof c.pad_binds);
         break;
     case 3:
         c.late_join = f.late_join;
         c.lag_compensation = f.lag_compensation;
+        c.auto_remove_gear = f.auto_remove_gear;
         c.ldn_port = f.ldn_port;
+        c.ldn_ryu_servers[0] = c.ldn_ryu_host[0] = c.ldn_ryu_pass[0] = 0;
         SDL_strlcpy(c.ldn_join, f.ldn_join, sizeof c.ldn_join);
         SDL_strlcpy(c.nickname, f.nickname, sizeof c.nickname);
         SDL_strlcpy(c.ldn_server, f.ldn_server, sizeof c.ldn_server);
@@ -1090,7 +1102,7 @@ void reset_section() {
         quest_keys();
         break;
     case FRIENDS_PAGE:
-        c.share_friend_code = c.friend_presence = 0;
+        c.share_friend_code = c.friend_presence = c.friend_requests = 0;
         break;
     case MODS_PAGE:
         c.forge_scale = f.forge_scale;
@@ -1787,7 +1799,9 @@ static void friend_rows(std::vector<Row> &r) {
         add_bool(r, "friends.presence", "Online friends and invitations", &c.friend_presence, ini("FriendPresence"));
         r.back().help = tr("After Save, send my code and saved codes to the hub server. Only mutual friends see my status. Requires hub consent and a compatible server.");
         if (c.friend_presence) {
-            const char *status = !c.hub_consent ? "Hub consent required" : !*c.friend_list ? "Add a friend first" :
+            add_bool(r, "friends.requests", "Send and receive friend requests", &c.friend_requests, ini("FriendRequests"));
+            r.back().help = tr("Share your code with saved contacts as a request. Both players need this setting. Save to accept.");
+            const char *status = !c.hub_consent ? "Hub consent required" : !*c.friend_list && !c.friend_requests ? "Add a friend first" :
                 lobby.status == DUO_UNAVAILABLE ? "Friends unavailable on this server" :
                 lobby.status == DUO_READY ? "Friend status updated" : "Waiting for server or saved settings";
             header(r, "friends.status", tr(status));
@@ -1831,6 +1845,16 @@ static void friend_rows(std::vector<Row> &r) {
         }
     }
     if (saved.empty()) header(r, "friends.empty", tr("None"));
+    static std::set<std::string> ignored;
+    if (c.hub_consent && c.friend_presence && c.friend_requests && lobby.status == DUO_READY) {
+        for (int i = 0; i < lobby.pending; ++i) {
+            std::string id = lobby.requests[i];
+            if (saved.count(id) || ignored.count(id)) continue;
+            action(r, "accept." + id, std::string(tr("Accept friend request")) + "  " + friend_label(id.c_str()),
+                   [id] { change_friend(id, false, s.error); });
+            action(r, "ignore." + id, tr("Ignore until restart"), [id] { ignored.insert(id); });
+        }
+    }
     for (int pass = 0; pass < 2; ++pass) {
         header(r, pass ? "friends.recent" : "friends.here", pass ? tr("Recent players this session") : tr("In this hub"));
         bool any = false;
@@ -2100,8 +2124,11 @@ std::vector<Row> main_rows() {
         number(r, "mouse", tr("Mouse sensitivity"), &c.mouse_sensitivity, lo("MouseSensitivity"), hi("MouseSensitivity"), .05f, ini("MouseSensitivity"));
         action(r, "keybinds", tr("Keybinds"), []() { push(View::Keybinds, "bind.0"); });
         r.back().help = tr("The keys and mouse buttons for the Switch controller's buttons, for moving and for the item bar, and the chat key.");
-        action(r, "padbinds", tr("Controller buttons"), []() { push(View::PadBinds, "pad.0"); });
+        action(r, "padbinds", tr("Controller buttons"), []() { s.edit_hunt = false; push(View::PadBinds, "pad.0"); });
         r.back().help = tr("Which controller button presses each Switch button. Default keeps the usual one. To swap two buttons, set both. This menu itself always uses the usual buttons, so a wrong setting can be undone with the controller.");
+        add_bool(r, "hunt.enabled", "Separate quest controls", &c.hunt_controls, ini("HuntControls"));
+        if (c.hunt_controls)
+            action(r, "hunt.buttons", tr("Quest buttons"), []() { s.edit_hunt = true; push(View::PadBinds, "pad.0"); });
         add_bool(r, "menu.chord", "Plus + Minus opens this menu", &c.menu_chord, ini("MenuChord"));
         r.back().help = tr("Pressing Plus and Minus together (Start + Back on a controller) opens this menu. Turn it off to keep that combination for the game or a cheat, for example when you play with a keyboard and mouse. F1 still opens the menu.");
         break;
@@ -2120,6 +2147,18 @@ std::vector<Row> main_rows() {
         text(r, "key", "Matchmaking key", c.ldn_key, sizeof c.ldn_key, *c.ldn_key ? c.ldn_key : tr("Public"), ini("Key"));
 #endif
         hub_check(r);
+        text(r, "ryu.servers", "RyuLDN search servers", c.ldn_ryu_servers, sizeof c.ldn_ryu_servers,
+             *c.ldn_ryu_servers ? c.ldn_ryu_servers : tr("Off"), ini("RyuServers"));
+        r.back().help = tr("Separate emulator servers for MHXX 1.5.1. Enter trusted host:port addresses separated by commas. Restart required.");
+        text(r, "ryu.host", "RyuLDN host server", c.ldn_ryu_host, sizeof c.ldn_ryu_host,
+             *c.ldn_ryu_host ? c.ldn_ryu_host : tr("Off"), ini("RyuHost"));
+        r.back().help = tr("Set this to create hubs on a RyuLDN server. Leave blank for normal hubs. Duo-only features are disabled there.");
+        text(r, "ryu.pass", "RyuLDN passphrase", c.ldn_ryu_pass, sizeof c.ldn_ryu_pass,
+             *c.ldn_ryu_pass ? "********" : tr("Public"), ini("RyuPassphrase"));
+        r.back().help = tr("Use Ryujinx- followed by eight hex digits, or leave blank for public play.");
+
+        add_bool(r, "autogear", "Remove incompatible gear (experimental)", &c.auto_remove_gear, ini("AutoRemoveGear"));
+        r.back().help = tr("Host only. Remove a guest after 10 seconds of unsupported weapon class or style in town. No bans. Restart required.");
         add_bool(r, "lagcomp", "Hit lag compensation (experimental)", &c.lag_compensation, ini("LagCompensation"));
         r.back().help = tr("Restart required. Use only with trusted hunters. Compatible peers report melee, bow and bowgun hits on large monsters.");
         add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
@@ -2475,17 +2514,17 @@ std::vector<Row> rows_for_view(bool *open) {
     } else if (s.view == View::PadCapture) {
         int key = captured_key.exchange(-1), src = captured_pad.exchange(-1);
         if (src >= PAD_SRC_SOUTH && src < PAD_SRCS) {
-            s.draft.pad_binds[s.capture_pad] = src;
+            draft_pad()[s.capture_pad] = src;
             pop();
         } else if (key == SDL_SCANCODE_ESCAPE || SDL_GetTicksNS() - s.capture_pad_since > PAD_CAPTURE_SECONDS * 1000000000ull)
             pop();
         if (s.view == View::PadCapture) {  // (the mouse's: the controller's buttons are the one chosen)
             action(r, "padcap.default", tr("Default"), []() {
-                s.draft.pad_binds[s.capture_pad] = PAD_SRC_DEFAULT;
+                draft_pad()[s.capture_pad] = PAD_SRC_DEFAULT;
                 pop();
             });
             action(r, "padcap.none", tr("None"), []() {
-                s.draft.pad_binds[s.capture_pad] = PAD_SRC_NONE;
+                draft_pad()[s.capture_pad] = PAD_SRC_NONE;
                 pop();
             });
             action(r, "padcap.cancel", tr("Cancel"), []() { pop(); });
@@ -3255,7 +3294,7 @@ void settings_panel(bool *open) {
                                      : s.view == View::Move       ? "Move menu"
                                      : s.view == View::Conflicts  ? "Mod conflicts"
                                      : s.view == View::Keybinds   ? "Keybinds"
-                                     : s.view == View::PadBinds   ? "Controller buttons"
+                                     : s.view == View::PadBinds   ? (s.edit_hunt ? "Quest buttons" : "Controller buttons")
                                      : s.view == View::KeyCapture ? "Press the key for chat (Esc: cancel)"
                                                                   : "Unsaved changes");
         ImGui::TextWrapped("%s", title.c_str());

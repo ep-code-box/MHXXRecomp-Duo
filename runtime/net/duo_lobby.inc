@@ -56,7 +56,7 @@ void duo_lobby_status(DuoLobby *out) {
     } else memset(out, 0, sizeof *out);
     pthread_mutex_unlock(&duo_mu);
     pthread_mutex_lock(&L.mu);
-    out->host = L.state == ST_AP_CREATED;
+    out->host = !ldn_crossplay() && L.state == ST_AP_CREATED;
     out->locked = out->host && L.duo_locked;
     if (out->host) {
         memcpy(out->session, L.info + NI_SESSION_ID, 16);
@@ -115,7 +115,7 @@ static int duo_query(DuoQuery *q, DuoLobby *out, uint64_t *ids) {
     if (!lobby_server_of(q->settings.server, srv)) return DUO_OFF;
     uint8_t req[LOBBY_HEADER + 50 + 15 * 16] = {0}, type;
     uint8_t *b = req + LOBBY_HEADER;
-    b[0] = 1;
+    b[0] = q->settings.requests ? 2 : 1;
     memcpy(b + 2, q->settings.code, 16);
     memcpy(b + 18, q->session, 16);
     const char *list = q->settings.list;
@@ -133,7 +133,7 @@ static int duo_query(DuoQuery *q, DuoLobby *out, uint64_t *ids) {
         memcpy(out->peers[b[1]].code, code, 17);
         memcpy(b + 50 + b[1]++ * 16, code, 16);
     }
-    if (!b[1]) return DUO_OFF;
+    if (!b[1] && !q->settings.requests) return DUO_OFF;
     hnet_init();
     struct sockaddr_in addr;
     if (!resolve_host(srv, LOBBY_PORT, &addr) || !duo_same(&q->settings)) return DUO_UNAVAILABLE;
@@ -146,7 +146,20 @@ static int duo_query(DuoQuery *q, DuoLobby *out, uint64_t *ids) {
     if (duo_same(&q->settings) && frame_send(sock, S_PRESENCE, req, LOBBY_HEADER + 50 + 16*b[1], NULL, 0))
         n = frame_recv(sock, &type, buf);
     hclose(sock);
-    if (n != 2 + 9*b[1] || type != S_FRIENDS || buf[0] != 1 || buf[1] != b[1]) return DUO_UNAVAILABLE;
+    int base = 2 + 9*b[1];
+    if (n < base || type != S_FRIENDS || buf[0] != b[0] || buf[1] != b[1]) return DUO_UNAVAILABLE;
+    if (b[0] == 2) {
+        if (n <= base || buf[base] > 15 || n != base + 1 + 16*buf[base]) return DUO_UNAVAILABLE;
+        for (int i = 0; i < buf[base]; ++i) {
+            char code[17] = {0}, normalized[17];
+            memcpy(code, buf + base + 1 + 16*i, 16);
+            if (!hub_normalize(code, normalized) || strcmp(normalized, code) ||
+                !strcmp(code, q->settings.code) || (i && strcmp(code, out->requests[i-1]) <= 0))
+                return DUO_UNAVAILABLE;
+            memcpy(out->requests[i], code, 17);
+        }
+
+    } else if (n != base) return DUO_UNAVAILABLE;
     for (int i = 0; i < b[1]; ++i) {
         const uint8_t *e = buf + 2 + 9*i;
         ids[i] = rd64(e + 1);
@@ -156,6 +169,7 @@ static int duo_query(DuoQuery *q, DuoLobby *out, uint64_t *ids) {
         out->peers[i].hosting = e[0]&2;
         out->peers[i].invited = e[0]&4;
     }
+    if (b[0] == 2) out->pending = buf[base];
     out->count = b[1];
     return DUO_READY;
 }
@@ -193,11 +207,11 @@ void duo_presence_tick(void) {
     if (now < check) return;
     check = now + 1000000000ull;
     FriendSettings cfg;
-    bool enabled = config_live_presence(&cfg) && *cfg.list;
+    bool enabled = config_live_presence(&cfg) && (*cfg.list || cfg.requests);
     uint8_t session[16] = {0};
     if (enabled) {
         pthread_mutex_lock(&L.mu);
-        if (L.state == ST_AP_CREATED && !L.duo_locked) memcpy(session, L.info + NI_SESSION_ID, 16);
+        if (!ldn_crossplay() && L.state == ST_AP_CREATED && !L.duo_locked) memcpy(session, L.info + NI_SESSION_ID, 16);
         pthread_mutex_unlock(&L.mu);
     }
     pthread_mutex_lock(&duo_mu);

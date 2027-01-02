@@ -33,6 +33,7 @@ typedef struct {
 
 // ldn.c
 bool ldn_net_up(void);           // a network exists (hosting with it created, or joined)
+bool ldn_crossplay(void);
 bool ldn_hosting(void);          // we host it
 // The hub's players and their maximum, and an id for it (a hash of its session id: the same in every player's
 // game); false: no hub.

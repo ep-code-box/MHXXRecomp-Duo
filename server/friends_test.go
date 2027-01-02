@@ -77,3 +77,37 @@ func TestPresenceBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestFriendRequestConsent(t *testing.T) {
+	s := new(Server)
+	now := time.Now()
+	room := [16]byte{}
+	a, b := card('A', 'B'), card('B', 'A')
+	empty := append([]byte{}, b[:50]...)
+	empty[1] = 0
+	empty[0] = 2
+	poll := func(id string, card []byte) []byte {
+		r, e := s.presence(2, room, id, card, now)
+		if e != 0 {
+			t.Fatal(e)
+		}
+		return r
+	}
+	poll("a", a)
+	if len(poll("b", empty)) != 3 {
+		t.Fatal("legacy identity leaked")
+	}
+	a[0] = 2
+	poll("a", a)
+	if r := poll("b", empty); len(r) != 19 || r[2] != 1 || !bytes.Equal(r[3:], a[2:18]) {
+		t.Fatal("no request")
+	}
+	b[0] = 2
+	if r := poll("b", b); len(r) != 12 || r[2] != 1 || r[11] != 0 {
+		t.Fatal("mutual contact still pending")
+	}
+	now = now.Add(friendTTL)
+	if len(poll("b", empty)) != 3 {
+		t.Fatal("expired request")
+	}
+}

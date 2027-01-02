@@ -13,6 +13,7 @@ static bool online = true;
 static uint32_t en = 0x8001000, info = 0x800a000;
 static Report msg;
 uint64_t plat_now_ns(void) { return now; }
+bool ldn_crossplay(void) { return false; }
 bool ldn_net_up(void) { return online; }
 void rt_log(const char *fmt, ...) { (void)fmt; }
 void guest_call(Cpu *c, uint32_t addr) { assert(addr == FN_RANK); c->r[0] = 1; }

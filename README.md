@@ -13,9 +13,11 @@
 
 <img src="docs/images/duo/guide-quest.jpg" width="560" alt="듀오의 두 화면: 위는 게임, 아래는 퀘스트 지도와 정보">
 
-현재 공개 소스: **0.11.3-duo.173** · 멀티 호환 기준: **MHXX Recomp 0.11.3**.
+현재 공개 소스: **0.11.3-duo.174** · 멀티 호환 기준: **MHXX Recomp 0.11.3**.
 [릴리스와 변경 기록](https://github.com/ep-code-box/MHXXRecomp-Duo/releases/latest)에서 소스를 받을 수 있습니다.
 게임 코드가 들어가는 APK는 각자의 게임 파일로 직접 빌드합니다.
+
+**174에서 추가한 기능** — 친구 요청과 수락, 퀘스트 전용 패드 배치, 실험용 RyuLDN 연결과 집회소 장비 확인을 추가했습니다. [설정과 제한 사항](docs/changelog/duo.md) · [원작 PC판 영문 안내](https://github.com/SDK1175/MHXXRecomp/blob/75f9813/README.en.md)
 
 **173에서 추가한 기능** — 친구 탭에서 방장이 새 참가를 잠그거나 헌터를 내보낼 수 있습니다. 친구 접속 상태와 초대에는 [지원 서버](server/README.md)가 필요합니다. 친구 접속 상태와 실험용 타격 지연 보정은 기본으로 꺼져 있습니다. [사용 방법](docs/changelog/duo.md)
 

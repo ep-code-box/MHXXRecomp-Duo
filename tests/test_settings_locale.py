@@ -16,14 +16,17 @@ def literals(text):
 class SettingsLocaleTest(unittest.TestCase):
     def test_catalog_and_visible_labels(self):
         catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
-        pairs = [tuple(literals(value)) for value in re.findall(
-            r'\{\s*' + LITERAL + r'\s*,\s*' + LITERAL + r'\s*\}', catalog)]
-        keys = [en for en, _ in pairs]
-        self.assertTrue(pairs)
-        self.assertFalse([key for key, count in Counter(keys).items() if count > 1])
-        self.assertTrue(all(en.strip() and es.strip() for en, es in pairs))
-        self.assertNotIn(chr(0xfffd), catalog)
-        translations = dict(pairs)
+        ko, es = catalog.split("// language: 0 English")
+        def entries(block):
+            pairs = [tuple(literals(value)) for value in re.findall(
+                r'\{\s*' + LITERAL + r'\s*,\s*' + LITERAL + r'\s*\}', block)]
+            self.assertTrue(pairs)
+            self.assertFalse([key for key, count in Counter(k for k, _ in pairs).items() if count > 1])
+            self.assertTrue(all(k.strip() and v.strip() for k, v in pairs))
+            self.assertNotIn(chr(0xfffd), block)
+            return dict(pairs)
+        korean, translations = entries(ko), entries(es)
+        keys = korean.keys() & translations.keys()
         self.assertEqual(translations["Misc"], "Varios")
         self.assertEqual(translations["Hunter"], "Cazador")
         self.assertEqual(translations["Reset this tab"], "Restablecer esta pestaña")
@@ -32,10 +35,16 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'//[^\n]*|/\*.*?\*/', '', source, flags=re.S)
         # INI keys looked up in the settings table (ini("Mode"), lo("FPS")...) are not shown
         source = re.sub(r'\b(?:ini|cold|lo|hi)\(' + LITERAL + r'\)', '', source)
+        # Join adjacent C++ literals and omit internal binding keys and the INI prefix comparison.
+        source = re.sub(r'"\s*\n\s*"', '', source)
+        source = re.sub(r'pad_ini_keys\[PAD_BINDS\] = \{[^}]+\}', '', source)
+        source = source.replace('line.compare(0, 9, "Default: ")', '')
         unchanged = {"English", "Español", "Xbox", "Switch", "PlayStation",
                      "FSR", "MSAA", "FXAA", "Discord", "Settings##main", "Settings##dropdown",
+                     "MHXX RECOMP", "Paperlogy", "   [%s] %s", "G", "O",
+                     "LB", "RB", "LS", "RS", "LT", "RT", "L1", "L2", "L3", "R1", "R2", "R3",
                      "A", "B", "X", "Y", "L", "R", "ZL", "ZR"}  # (the Switch buttons' keybinds)
-        visible = {text for text in literals(source) if text and
+        visible = {text for text in literals(source) if text and not re.search("[가-힣]", text) and
                    (text[0].isupper() or " " in text) and any(c.isalpha() for c in text)}
         self.assertFalse(visible - set(keys) - unchanged,
                          f"Untranslated UI labels: {sorted(visible - set(keys) - unchanged)}")

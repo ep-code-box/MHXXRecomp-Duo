@@ -154,7 +154,7 @@ void hpscale_tick(void) {
     }
     static uint64_t last;
     static bool was_up;
-    bool up = ldn_net_up();
+    bool up = (ldn_net_up() && !ldn_crossplay());
     if (!up && was_up) {
         pthread_mutex_lock(&g_lock);
         if (g_have_host) LOG("[hpscale] left the hub: own [Monster HP] settings again\n");

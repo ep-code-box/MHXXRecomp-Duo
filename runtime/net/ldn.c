@@ -37,6 +37,7 @@
 #include "../overlay.h"
 #include "../settings_locale.h"
 #include "net.h"
+#include "ryuldn.h"
 #include "hub_friends.h"
 #include "../voice.h"
 #include "../cpu.h"
@@ -272,6 +273,8 @@ typedef struct {
 static struct {
     pthread_mutex_t mu;
     int state, reason;
+    _Atomic bool ryu;
+    uint32_t ryu_mask;
     uint8_t info[NETINFO_SIZE];
     uint32_t own_ip, subnet;
     uint8_t mac[6];
@@ -310,7 +313,7 @@ static void link_reset(Link *l) {  // every field back to zero for a new network
 
 // Scan results: where each found network's host is (hub: on the hub server at addr, 0: the host's own address).
 #define MAX_FOUND 32
-static struct { uint8_t bssid[6], session[16]; struct sockaddr_in addr; uint64_t hub; } found[MAX_FOUND];
+static struct { uint8_t bssid[6], session[16]; struct sockaddr_in addr; uint64_t hub; int ryu; uint8_t info[NETINFO_SIZE]; } found[MAX_FOUND];
 static int nfound;
 
 static void signal_change(void) {
@@ -610,8 +613,9 @@ static Hello make_hello(bool scan_only, const uint8_t *user_name) {
 
 // ---- the virtual network's packets (vsock.c -> here)
 uint32_t ldn_own_ip(void) { return L.own_ip; }
-uint32_t ldn_broadcast_ip(void) { return L.subnet ? L.subnet | 0xFF : 0xFFFFFFFFu; }
+uint32_t ldn_broadcast_ip(void) { return L.subnet ? L.subnet | (L.ryu ? ~L.ryu_mask : 0xFFu) : 0xFFFFFFFFu; }
 bool ldn_net_up(void) { return L.state == ST_AP_CREATED || L.state == ST_STATION_CONNECTED; }
+bool ldn_crossplay(void) { return L.ryu; }
 bool ldn_hosting(void) { return L.state == ST_AP_CREATED; }
 int ldn_players(uint32_t *ips, char (*names)[33], int max) {
     int n = 0;
@@ -661,7 +665,17 @@ static void host_route(int from, const VPacket *p, const void *data, uint32_t le
     }
 }
 
+static void ryu_xmit(const VPacket *p, const void *data, uint32_t len) {
+    if (p->proto != VPROTO_UDP) return;
+    bool all = p->dst_ip == ldn_broadcast_ip() || p->dst_ip == 0xFFFFFFFFu;
+    if (all || p->dst_ip == L.own_ip) vsock_deliver(p, data, len);  // (a broadcast reaches the sender too)
+    if (p->dst_ip == L.own_ip) return;
+    RyuProxy r = {p->src_ip, all ? ldn_broadcast_ip() : p->dst_ip, p->src_port, p->dst_port, 17};  // (the server knows its subnet's broadcast)
+    ryu_send(&r, data, len);
+}
+
 void ldn_send(const VPacket *p, const void *data, uint32_t len) {
+    if (L.ryu) { if (ldn_net_up()) ryu_xmit(p, data, len); return; }
     if (L.state == ST_AP_CREATED) { host_route(0, p, data, len); return; }
     if (L.state != ST_STATION_CONNECTED) return;
     bool all = p->dst_ip == ldn_broadcast_ip() || p->dst_ip == 0xFFFFFFFFu;
@@ -674,6 +688,7 @@ void ldn_send(const VPacket *p, const void *data, uint32_t len) {
 
 // The port's own messages to every other game in the network (reliable, in order: the TCP link).
 void ldn_send_aux(const void *data, uint32_t len) {
+    if (L.ryu) return;
     if (L.state == ST_AP_CREATED) {
         for (int i = 1; i < MAX_NODES; i++)
             if (L.nodes[i].alive) link_send(&L.nodes[i], F_AUX, data, len, NULL, 0);
@@ -1881,9 +1896,71 @@ static int discover(uint8_t (*infos)[NETINFO_SIZE], struct sockaddr_in *addrs, i
     return n;
 }
 
+static void ryu_lobby_changed(const uint8_t *info) {
+    pthread_mutex_lock(&L.mu);
+    if (!L.ryu) { pthread_mutex_unlock(&L.mu); return; }
+    if (info) {
+        bool ok = info_sane((uint8_t *)info);
+        if (ok) memcpy(L.info, info, NETINFO_SIZE);
+        LOG("[ldn] Ryujinx lobby update: %d of %d players%s\n", info[NI_NODE_COUNT], info[NI_NODE_MAX], ok ? "" : " (rejected as malformed)");
+    } else if (L.state == ST_AP_CREATED) {  // the server dropped our lobby
+        L.state = ST_ACCESS_POINT, L.reason = DR_DESTROYED_BY_SYSTEM;
+        LOG("[ldn] the Ryujinx server closed the hub\n");
+    } else if (L.state == ST_STATION_CONNECTED) {
+        L.state = ST_ERROR, L.reason = DR_SIGNAL_LOST;
+        LOG("[ldn] connection to the Ryujinx lobby ended\n");
+    }
+    bool gone = !info;
+    pthread_mutex_unlock(&L.mu);
+    if (gone) vsock_network_down();
+    signal_change();
+}
+
+static void ryu_data_received(const RyuProxy *r, const void *data, uint32_t len) {
+    if (!L.ryu || r->proto != 17) return;
+    VPacket p = {.src_ip = r->src_ip, .dst_ip = r->dst_ip, .src_port = r->src_port, .dst_port = r->dst_port,
+                 .proto = VPROTO_UDP, .kind = 0};
+    vsock_deliver(&p, data, len);
+}
+
+// Leaves a Ryujinx lobby (the server connection ends with it).
+static void ryu_stop(void) {
+    if (!L.ryu) return;
+    ryu_leave();
+    L.ryu = false;
+    L.ryu_mask = 0;
+    vsock_network_down();
+}
+
+
+static uint32_t create_ryu(const uint8_t *cfg, const uint8_t *sec, const uint8_t *user) {
+    uint8_t info[NETINFO_SIZE];
+    uint32_t ip = 0, mask = 0;
+    L.ryu = true;  // (the server's first messages come before this returns)
+    uint32_t r = ryu_create(-1, cfg, sec, user, L.adv, L.adv_size, info, &ip, &mask);
+    if (r) { L.ryu = false; LOG("[ldn] creating the hub on the Ryujinx server failed (result %#x)\n", r); return r; }
+    pthread_mutex_lock(&L.mu);
+    if (!info_sane(info) || !ip || !mask || !ryu_in_lobby()) {
+        pthread_mutex_unlock(&L.mu);
+        ryu_stop();
+        return R_CONNECT_FAILURE;
+    }
+    L.duo_locked = false;
+    memcpy(L.info, info, NETINFO_SIZE);
+    L.own_ip = ip, L.ryu_mask = mask, L.subnet = ip & mask, L.lcv = rd16(cfg + 0x14);
+    L.state = ST_AP_CREATED, L.reason = DR_NONE;
+    pthread_mutex_unlock(&L.mu);
+    LOG("[ldn] hub created on the Ryujinx server: %s, up to %d players\n", ipstr(L.own_ip), L.info[NI_NODE_MAX]);
+    signal_change();
+    return 0;
+}
+
+
 // ---- nn::ldn
 
 HLE_FUNC("_ZN2nn3ldn10InitializeEv", ldn_initialize) { NTRACE();
+    static bool hooked;
+    if (!hooked) { hooked = true; ryu_set_hooks(&(RyuHooks){ryu_lobby_changed, ryu_data_received}); }
     pthread_mutex_lock(&L.mu);
     if (!L.ev) L.ev = kernel_create_event_pair(&(uint32_t){0}, &L.ev_r);
     if (L.state == ST_NONE) {
@@ -1900,6 +1977,7 @@ HLE_FUNC("_ZN2nn3ldn10InitializeEv", ldn_initialize) { NTRACE();
 }
 
 static void to_initialized(void) {
+    if (L.ryu) { ryu_stop(); L.own_ip = L.subnet = 0; return; }
     int st = L.state;
     if (st == ST_AP_CREATED || st == ST_ACCESS_POINT) host_stop(DR_DESTROYED_BY_USER);
     if (st == ST_STATION_CONNECTED || st == ST_STATION || st == ST_ERROR) station_leave();
@@ -1935,7 +2013,7 @@ HLE_FUNC("_ZN2nn3ldn14GetNetworkInfoEPNS0_11NetworkInfoE", ldn_get_network_info)
 HLE_FUNC("_ZN2nn3ldn14GetIpv4AddressEPNS0_11Ipv4AddressEPNS0_10SubnetMaskE", ldn_get_ipv4) { NTRACE();
     if (!ldn_net_up()) { RET(R_INVALID_STATE); return; }
     if (ARG(0)) ST32(ARG(0), L.own_ip);
-    if (ARG(1)) ST32(ARG(1), 0xFFFFFF00u);
+    if (ARG(1)) ST32(ARG(1), L.ryu ? L.ryu_mask : 0xFFFFFF00u);
     RET(0);
 }
 
@@ -1974,6 +2052,8 @@ HLE_FUNC("_ZN2nn3ldn16CloseAccessPointEv", ldn_close_ap) { NTRACE();
 
 static uint32_t create_network(const uint8_t *cfg, const uint8_t *sec, const uint8_t *sec_param, const uint8_t *user) {
     if (L.state != ST_ACCESS_POINT) return R_INVALID_STATE;
+    if (L.ryu) ryu_stop();
+    if (ryu_host_addr()[0]) return create_ryu(cfg, sec, user);
     pthread_mutex_lock(&L.mu);
     memset(L.info, 0, NETINFO_SIZE);
     memcpy(L.info, cfg, 0x10);  // IntentId
@@ -2036,8 +2116,8 @@ HLE_FUNC("_ZN2nn3ldn20CreateNetworkPrivateERKNS0_13NetworkConfigERKNS0_14Securit
 
 HLE_FUNC("_ZN2nn3ldn14DestroyNetworkEv", ldn_destroy) { NTRACE();
     if (L.state != ST_AP_CREATED) { RET(R_INVALID_STATE); return; }
-    host_stop(DR_DESTROYED_BY_USER);
-    vsock_network_down();
+    if (L.ryu) ryu_stop();
+    else { host_stop(DR_DESTROYED_BY_USER); vsock_network_down(); }
     L.state = ST_ACCESS_POINT;
     L.own_ip = L.subnet = 0;
     LOG("[ldn] network destroyed\n");
@@ -2050,26 +2130,44 @@ HLE_FUNC("_ZN2nn3ldn16SetAdvertiseDataEPKvj", ldn_set_advertise) { NTRACE();
     pthread_mutex_lock(&L.mu);
     memcpy(L.adv, ARGP(0), n);
     L.adv_size = n;
+    bool notify_ryu = L.ryu && L.state == ST_AP_CREATED;
     if (L.state == ST_AP_CREATED) {
         wr16(L.info + NI_ADV_SIZE, (uint16_t)n);
         memset(L.info + NI_ADV, 0, ADV_MAX);
         memcpy(L.info + NI_ADV, L.adv, n);
-        push_info_locked(0);
+        if (!L.ryu) push_info_locked(0);
     }
     pthread_mutex_unlock(&L.mu);
+    if (notify_ryu) ryu_set_advertise(L.adv, n);
     RET(0);
 }
 
 HLE_FUNC("_ZN2nn3ldn22SetStationAcceptPolicyENS0_12AcceptPolicyE", ldn_set_accept) { NTRACE();
     pthread_mutex_lock(&L.mu);
     L.accept_policy = (int)ARG(0);
-    if (L.state == ST_AP_CREATED) { L.info[NI_ACCEPT_POLICY] = L.duo_locked ? 1 : (uint8_t)ARG(0); push_info_locked(0); }
+    bool ryu = L.ryu && L.state == ST_AP_CREATED;
+    if (L.state == ST_AP_CREATED) {
+        L.info[NI_ACCEPT_POLICY] = L.duo_locked ? 1 : (uint8_t)ARG(0);
+        if (!ryu) push_info_locked(0);
+    }
     pthread_mutex_unlock(&L.mu);
+    if (ryu) ryu_set_accept_policy((uint8_t)ARG(0));
     RET(0);
 }
 
 // Reject(Ipv4Address): the host sends a player away
 HLE_FUNC("_ZN2nn3ldn6RejectENS0_11Ipv4AddressE", ldn_reject) { NTRACE();
+    if (L.ryu) {
+        int target = -1;
+        pthread_mutex_lock(&L.mu);
+        if (L.state == ST_AP_CREATED)
+            for (int i = 1; i < MAX_NODES; ++i)
+                if (node_at(L.info, i)[NODE_CONNECTED] && rd32(node_at(L.info, i) + NODE_IP) == ARG(0)) target = i;
+        pthread_mutex_unlock(&L.mu);
+        if (target > 0) ryu_reject((uint32_t)target, DR_REJECTED);
+        RET(0);
+        return;
+    }
     uint32_t r = DR_REJECTED;
     for (int i = 1; i < MAX_NODES; i++)
         if (L.nodes[i].alive && L.nodes[i].ip == ARG(0)) {
@@ -2111,7 +2209,8 @@ HLE_FUNC("_ZN2nn3ldn4ScanEPNS0_11NetworkInfoEPiiRKNS0_10ScanFilterEi", ldn_scan)
     if (L.state != ST_STATION && L.state != ST_ACCESS_POINT) { RET(R_INVALID_STATE); return; }
     static uint8_t infos[MAX_FOUND][NETINFO_SIZE];
     static LobbyList online;
-    struct sockaddr_in addrs[MAX_FOUND];
+    struct sockaddr_in addrs[MAX_FOUND] = {0};
+    int ryu_of[MAX_FOUND] = {0};
     uint64_t hubs[MAX_FOUND] = {0};
     pthread_t lt;
     hnet_init();  // (before the thread's first socket call)
@@ -2129,12 +2228,19 @@ HLE_FUNC("_ZN2nn3ldn4ScanEPNS0_11NetworkInfoEPiiRKNS0_10ScanFilterEi", ldn_scan)
             hubs[n++] = online.ids[j];
         }
     }
+    if (!online.wanted && n < MAX_FOUND && ryu_server_count()) {
+        int source[MAX_FOUND];
+        int rn = ryu_scan(filter, infos + n, source, MAX_FOUND - n);
+        for (int j = 0; j < rn; j++) ryu_of[n++] = source[j] + 1;
+    }
     nfound = 0;
     for (int i = 0; i < n; i++) {
         if (!info_sane(infos[i]) || !filter_ok(infos[i], filter)) continue;
         memcpy(found[nfound].bssid, infos[i] + NI_BSSID, 6);
         memcpy(found[nfound].session, infos[i] + NI_SESSION_ID, 16);
         found[nfound].hub = hubs[i];
+        found[nfound].ryu = ryu_of[i];
+        if (ryu_of[i]) memcpy(found[nfound].info, infos[i], NETINFO_SIZE);
         found[nfound++].addr = addrs[i];
         if (k < max) memcpy((uint8_t *)G2H(out) + (size_t)k++ * NETINFO_SIZE, infos[i], NETINFO_SIZE);
     }
@@ -2151,9 +2257,31 @@ HLE_FUNC("_ZN2nn3ldn4ScanEPNS0_11NetworkInfoEPiiRKNS0_10ScanFilterEi", ldn_scan)
 
 static uint32_t connect_network(const uint8_t *info, const uint8_t *user, uint16_t lcv) {
     if (L.state != ST_STATION) return R_INVALID_STATE;
+    if (L.ryu) ryu_stop();
     int i = 0;
     while (i < nfound && memcmp(found[i].bssid, info + NI_BSSID, 6)) i++;
     if (i == nfound) return R_CONNECT_NOT_FOUND;
+    if (found[i].ryu) {
+        uint8_t sec[0x44] = {0}, out[NETINFO_SIZE];
+        uint32_t ip = 0, mask = 0;
+        memcpy(sec, found[i].info + NI_SEC_MODE, 2);
+        L.ryu = true;
+        uint32_t r = ryu_connect(found[i].ryu - 1, found[i].info, sec, user, lcv, out, &ip, &mask);
+        if (r) { L.ryu = false; LOG("[ldn] joining the Ryujinx lobby failed (result %#x)\n", r); return r; }
+        pthread_mutex_lock(&L.mu);
+        if (!info_sane(out) || !ip || !mask || !ryu_in_lobby()) {
+            pthread_mutex_unlock(&L.mu);
+            ryu_stop();
+            return R_CONNECT_FAILURE;
+        }
+        memcpy(L.info, out, NETINFO_SIZE);
+        L.lcv = lcv, L.own_ip = ip, L.ryu_mask = mask, L.subnet = ip & mask;
+        L.state = ST_STATION_CONNECTED, L.reason = DR_NONE;
+        pthread_mutex_unlock(&L.mu);
+        LOG("[ldn] joined a Ryujinx lobby as %s\n", ipstr(L.own_ip));
+        signal_change();
+        return 0;
+    }
     hsock s;
     uint32_t pair = 0;
     uint64_t secret = 0;
@@ -2269,7 +2397,7 @@ HLE_FUNC("_ZN2nn3ldn14ConnectPrivateERKNS0_13NetworkConfigERKNS0_14SecurityConfi
 
 HLE_FUNC("_ZN2nn3ldn10DisconnectEv", ldn_disconnect) { NTRACE();
     if (L.state != ST_STATION_CONNECTED && L.state != ST_ERROR) { RET(R_INVALID_STATE); return; }
-    station_leave();
+    if (L.ryu) ryu_stop(); else station_leave();
     L.state = ST_STATION, L.reason = DR_BY_USER;
     L.own_ip = L.subnet = 0;
     signal_change();

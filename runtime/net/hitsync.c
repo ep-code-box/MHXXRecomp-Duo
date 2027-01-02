@@ -136,7 +136,7 @@ static bool g_log;
 
 static bool sane(uint32_t a) { return a >= 0x08000000u && a < 0xF0000000u && !(a & 3); }
 static bool installed;
-static bool active(void) { return installed && ldn_net_up(); }
+static bool active(void) { return installed && (ldn_net_up() && !ldn_crossplay()); }
 static void hs_send(const void *m, uint32_t len) { ldn_send_aux(m, len); }
 
 static _Atomic uint8_t g_distrust[4];  // Excess damage: this quest, that hunter's reports aren't used
@@ -480,7 +480,7 @@ void hitsync_tick(void) {
     static bool was;
     uint64_t now = plat_now_ns();
     bool on = active();
-    int me = ldn_net_up() ? local_slot() : -1;
+    int me = (ldn_net_up() && !ldn_crossplay()) ? local_slot() : -1;
     uint32_t quest = me >= 0 ? quest_no() : 0;
     if (quest != current_quest || me != our_slot) {
         pthread_mutex_lock(&g_lock);

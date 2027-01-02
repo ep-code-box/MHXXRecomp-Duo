@@ -152,6 +152,12 @@ static void quest_targets(uint32_t qd, char *out, size_t size) {
 // ---- once a second, from the game's input polling
 void presence_tick(void) {
     PORT_OFF(PRESENCE, "Discord Rich Presence details");
+    // Input profiles must follow the game immediately, even with Discord off.
+    uint32_t gc = LDG(G_GAMECONTROL);
+    uint32_t sq = LDG(G_SQUEST), qd = sane(sq) ? LD32(sq + 0xa4) : 0;
+    int town = sane(gc) ? LD8(gc + GC_TOWN) : -1;
+    uint32_t quest = town == TOWN_NONE && sane(qd) ? LD32(qd + 8) : 0;
+    config_pad_quest(quest != 0);
     static uint64_t next;
     static int64_t since;
     static int last_place = -2;
@@ -160,12 +166,9 @@ void presence_tick(void) {
     if (now < next) return;
     next = now + TICK_NS;
 
-    uint32_t gc = LDG(G_GAMECONTROL), sp = LDG(G_SPLAYER);
+    uint32_t sp = LDG(G_SPLAYER);
     uint32_t slot = sane(gc) ? LD32(gc + GC_SLOT) : 0;
     uint32_t pl = sane(sp) && slot < 4 ? LD32(sp + 0x1c + 4 * slot) : 0, pd = sane(pl) ? LD32(pl + PL_DATA) : 0;
-    uint32_t sq = LDG(G_SQUEST), qd = sane(sq) ? LD32(sq + 0xa4) : 0;
-    int town = sane(gc) ? LD8(gc + GC_TOWN) : -1;
-    uint32_t quest = town == TOWN_NONE && sane(qd) ? LD32(qd + 8) : 0;
     int place = !sane(pd) ? -1 : town == TOWN_NONE ? (quest ? 100 : -2) : town;  // -1 menus, 100 quest, -2 between
     // (no hunter while loading too: the menus only after a while; loading, the arena's waiting room...: what was
     // shown stays)

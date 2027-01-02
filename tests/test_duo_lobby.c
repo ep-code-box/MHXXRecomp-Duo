@@ -13,6 +13,7 @@ enum { ST_AP_CREATED=3, MAX_NODES=8, NODE_NAME=12, NI_SESSION_ID=16,
 typedef struct { bool alive,removed; uint32_t ip,token; int s; } Link;
 static struct { pthread_mutex_t mu; int state,accept_policy; uint8_t info[1152];
     bool duo_locked; Link nodes[8]; } L={.mu=PTHREAD_MUTEX_INITIALIZER};
+static bool ldn_crossplay(void) { return false; }
 static int pushed, removed, notices, sent, mode;
 static uint64_t now=10000000000ull;
 static FriendSettings cfg={.code="AAAAAAAAAAAAAAAA",.list="BBBBBBBBBBBBBBBB"};
@@ -41,7 +42,7 @@ static void hclose(int s){}
 static void lobby_header(uint8_t *h,const char *key){}
 static uint64_t rd64(const uint8_t *p){uint64_t v; memcpy(&v,p,8); return v;}
 static bool frame_send(int s,int type,uint8_t *p,int n,void *extra,int k){
-    assert(type==7 && n==106 && p[40]==1 && p[41]==1);
+    assert(type==7 && n==106 && p[40]==1+cfg.requests && p[41]==1);
     assert(!memcmp(p+42,cfg.code,16) && !memcmp(p+90,cfg.list,16));
     if (mode==3) assert(!memcmp(p+74,cfg.list,16) && p[58]==8);
     sent++; return true;
@@ -49,6 +50,11 @@ static bool frame_send(int s,int type,uint8_t *p,int n,void *extra,int k){
 static int frame_recv(int s,uint8_t *t,uint8_t *p){
     *t=21; p[0]=1; p[1]=1; p[2]=mode==2 ? 4 : 7;
     uint64_t id=51;memcpy(p+3,&id,8);
+    if(cfg.requests){
+        p[0]=2; p[11]=1;
+        memcpy(p+12, mode==5 ? cfg.code : "CCCCCCCCCCCCCCCC", 16);
+        return mode==6 ? 27 : 28;
+    }
     return mode==1 ? -1 : 11;
 }
 #include "../runtime/net/duo_lobby.inc"
@@ -68,6 +74,11 @@ int main(void) {
     duo_friend_action(cfg.list,false);assert(duo_search()==51);
     duo_friend_action(cfg.list,false);assert(!duo_search());
     duo_friend_action(cfg.list,false);now+=35000000000ull;assert(!duo_search());
+    cfg.requests=true;
+    mode=4;poll_now();duo_lobby_status(&v);
+    assert(v.pending==1 && !strcmp(v.requests[0],"CCCCCCCCCCCCCCCC"));
+    for(mode=5;mode<=6;mode++){poll_now();duo_lobby_status(&v);assert(v.status==DUO_UNAVAILABLE&&!v.pending);}
+    cfg.requests=false;
     L.state=ST_AP_CREATED;L.info[16]=8;L.accept_policy=2;
     L.nodes[1]=(Link){true,false,2,3,9};
     mode=3;poll_now();duo_friend_action(cfg.list,true);duo_lobby_status(&v);

@@ -56,7 +56,8 @@ _Static_assert(MAX_PLUGINS == MAX_MODULES - 2, "Forge module capacity");  // g_m
 typedef struct {
     char name[256];
     Module *m;
-    uint32_t on_load, on_init, on_update;
+    uint32_t on_load, on_early_init, on_init, on_update;
+    bool early, loaded;
     uint32_t on_imgui[3];  // forge_onImGuiInit, forge_onImGuiRender, forge_onImGuiFreeRender (FORGE_IMGUI_*)
     uint32_t param;  // PluginInitParam: u16 major, minor, patch; char name[64]
     bool active;  // not rejected (a plugin without forge_onLoad is active too)
@@ -1336,6 +1337,47 @@ static void plugin_initializers(Cpu *c, Module *m) {
     for (uint32_t k = 0; k < count; k++) gcall(c, fns[k], 0, 0, 0, 0);
 }
 
+static bool plugin_load(Cpu *c, Plugin *p) {
+    p->param = hle_alloc(72);
+    p->active = true;
+    flog(0, "Resolving symbols for plugin app:/nativeNX/plugins/%s", p->name);
+    if (p->gu) gucompat_check_signatures(p->name, p->m->base + p->m->ro_off, p->m->data_off - p->m->ro_off);
+    if (!p->on_load) {
+        flog(2, "Plugin app:/nativeNX/plugins/%s does not have a forge_onLoad function, skipping", p->name);
+        return false;
+    }
+    gcall(c, p->on_load, p->param, 0, 0, 0);
+    ST8(p->param + 69, 0);  // (the name is a C string)
+    uint32_t major = LD16(p->param), minor = LD16(p->param + 2), patch = LD16(p->param + 4);
+    if (major > FORGE_MAJOR || (major == FORGE_MAJOR && minor > FORGE_MINOR)) {
+        flog(3, "Plugin app:/nativeNX/plugins/%s requires Forge version %u.%u.*, but loader is version %d.%d.%d", p->name,
+             major, minor, FORGE_MAJOR, FORGE_MINOR, FORGE_PATCH);
+        p->active = false;
+        return false;
+    }
+    (void)patch;
+    return true;
+}
+
+// MHXX 1.5.1 sApp constructor, mapped from GU 0xd86134.
+#define OFF_APP_CTOR 0xb7ab4cu
+static void app_construct(Cpu *c) {
+    fnhook_call_original(c, text_addr(OFF_APP_CTOR));
+    uint32_t app = c->r[0];
+    for (int i = 0; i < nplugins; ++i) {
+        Plugin *p = &plugins[i];
+        if (!p->on_early_init || p->early) continue;
+        p->early = true;
+        plugin_initializers(c, p->m);
+        p->loaded = plugin_load(c, p);
+        if (p->loaded) {
+            gcall(c, p->on_early_init, 0, 0, 0, 0);
+            if (p->gu) gucompat_imports_sync(p->name);
+        }
+    }
+    c->r[0] = app;
+}
+
 // What Forge does in sApp::run (source/main.c): singletons resolved, the library for sockets up, every plugin loaded
 // (forge_init did that, with the relocations) and initialized, then each plugin's forge_onLoad, the version check and
 // forge_onInit. A plugin with no forge_onLoad gets neither call but stays: it still gets its update and ImGui calls.
@@ -1350,28 +1392,11 @@ static void app_run(Cpu *c) {
     flog(0, "Preparing to load %d plugins", nplugins);
     for (int i = 0; i < nplugins; i++) {
         flog(1, "Loading plugin app:/nativeNX/plugins/%s", plugins[i].name);
-        plugin_initializers(c, plugins[i].m);
+        if (!plugins[i].early) plugin_initializers(c, plugins[i].m);
     }
     for (int i = 0; i < nplugins; i++) {
         Plugin *p = &plugins[i];
-        p->param = hle_alloc(72);
-        p->active = true;
-        flog(0, "Resolving symbols for plugin app:/nativeNX/plugins/%s", p->name);
-        if (p->gu) gucompat_check_signatures(p->name, p->m->base + p->m->ro_off, p->m->data_off - p->m->ro_off);
-        if (!p->on_load) {
-            flog(2, "Plugin app:/nativeNX/plugins/%s does not have a forge_onLoad function, skipping", p->name);
-            continue;
-        }
-        gcall(c, p->on_load, p->param, 0, 0, 0);
-        ST8(p->param + 69, 0);  // (the name is a C string)
-        uint32_t major = LD16(p->param), minor = LD16(p->param + 2), patch = LD16(p->param + 4);
-        if (major > FORGE_MAJOR || (major == FORGE_MAJOR && minor > FORGE_MINOR)) {
-            flog(3, "Plugin app:/nativeNX/plugins/%s requires Forge version %u.%u.*, but loader is version %d.%d.%d", p->name,
-                 major, minor, FORGE_MAJOR, FORGE_MINOR, FORGE_PATCH);
-            p->active = false;
-            continue;
-        }
-        (void)patch;
+        if (p->early ? !p->loaded : !plugin_load(c, p)) continue;
         if (p->on_init) {
             flog(0, "Initializing plugin app:/nativeNX/plugins/%s", p->name);
             gcall(c, p->on_init, 0, 0, 0, 0);
@@ -1781,6 +1806,7 @@ void forge_init(void) {
         if (p->gu) LOG("[forge] plugin %s: taken as made for MHGU 1.4.0 (its addresses are translated; \"mhxx\" in the file name: not)\n", name);
         if (p->gu) gucompat_fix_plugin(name, m->base + m->text_off, m->text_size);
         p->on_load = loader_module_symbol(m, "forge_onLoad");
+        p->on_early_init = loader_module_symbol(m, "forge_onEarlyInit");
         p->on_init = loader_module_symbol(m, "forge_onInit");
         p->on_update = loader_module_symbol(m, "forge_onUpdate");
         p->on_imgui[FORGE_IMGUI_INIT] = loader_module_symbol(m, "forge_onImGuiInit");
@@ -1801,5 +1827,13 @@ void forge_init(void) {
     forge_map_regions();
     fnhook_set(text_addr(OFF_SYSTEM_CTOR), hle_register("forge:cSystem::cSystem", system_ctor));
     fnhook_set(text_addr(OFF_SYSTEM_DTOR), hle_register("forge:cSystem::~cSystem", system_dtor));
+    uint32_t ctor = text_addr(OFF_APP_CTOR);
+    for (int i = 0; i < nplugins; ++i) {
+        if (!plugins[i].on_early_init) continue;
+        if (dispatch_lookup(ctor) && LD32(ctor) == 0xe92d4070 && LD32(ctor+20) == 0xe302143c && !fnhook_get(ctor))
+            fnhook_set(ctor, hle_register("forge:sApp::sApp", app_construct));
+        else LOG("[forge] sApp constructor unavailable, using normal initialization\n");
+        break;
+    }
     fnhook_set(text_addr(OFF_APP_RUN), hle_register("forge:sApp::run", app_run));
 }

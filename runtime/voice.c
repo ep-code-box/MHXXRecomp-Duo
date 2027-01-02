@@ -277,7 +277,7 @@ static int SDLCALL run(void *unused) {
             }
             bool test = SDL_GetAtomicInt(&g_test) != 0;
             int mode = config_voice_mode();
-            bool net = mode && ldn_net_up();
+            bool net = mode && (ldn_net_up() && !ldn_crossplay());
             // Always: louder than a breath, and 300 ms after; push to talk: held, and 100 ms after (the last word)
             bool loud = mode == 2 ? SDL_GetAtomicInt(&g_ptt) != 0 : frame_peak > GATE;
             hangover = loud ? (mode == 2 ? 10 : HANGOVER) : hangover > 0 ? hangover - 1 : 0;
@@ -366,7 +366,7 @@ static bool own_name(char out[33]) {
 }
 static void names_tick(void) {
     static uint64_t frames;
-    if (++frames % 120 || !config_voice_mode() || !ldn_net_up()) return;  // (every 2 s at 60)
+    if (++frames % 120 || !config_voice_mode() || !(ldn_net_up() && !ldn_crossplay())) return;  // (every 2 s at 60)
     uint8_t msg[8 + 32] = {NAME_MAGIC};
     char name[33];
     if (!own_name(name)) return;
@@ -404,7 +404,7 @@ void voice_tick(void) {
     names_tick();
     SDL_SetAtomicInt(&g_ptt, host_talk_held());  // (read here, on the game's thread, beside the game's own input)
     static bool failed;  // (an open that failed isn't tried again every frame: once more after voice chat was off)
-    bool want = SDL_GetAtomicInt(&g_test) || (config_voice_mode() && ldn_net_up());
+    bool want = SDL_GetAtomicInt(&g_test) || (config_voice_mode() && (ldn_net_up() && !ldn_crossplay()));
     if (!want) failed = false;
     if (want == (g_thread != NULL) || (want && failed)) return;
     SDL_LockMutex(lock());
@@ -416,7 +416,7 @@ void voice_test(bool on) {
     SDL_LockMutex(lock());
     SDL_SetAtomicInt(&g_test, on);
     if (!on) SDL_SetAtomicInt(&g_preview_mic, -1), SDL_SetAtomicInt(&g_preview_voice, -1);
-    bool want = on || (config_voice_mode() && ldn_net_up());
+    bool want = on || (config_voice_mode() && (ldn_net_up() && !ldn_crossplay()));
     if (want && !g_thread) open_all();
     else if (!want && g_thread) close_all();
     if (on && g_error[0]) SDL_SetAtomicInt(&g_test, 0);

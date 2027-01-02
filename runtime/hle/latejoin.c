@@ -301,7 +301,7 @@ static uint32_t call5(Cpu *c, uint32_t fn, uint32_t a0, uint32_t a1, uint32_t a2
 
 // ---- who can do this
 static bool installed;
-static bool active(void) { return installed && ldn_net_up(); }
+static bool active(void) { return installed && (ldn_net_up() && !ldn_crossplay()); }
 static bool can(uint32_t i, Hello *out) {
     if (i > 3 || !active()) return false;
     pthread_mutex_lock(&g_lock);
