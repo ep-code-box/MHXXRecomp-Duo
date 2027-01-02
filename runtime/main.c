@@ -22,6 +22,7 @@
 #include "engine_module.h"
 #include "app_actions.h"
 #include "net/discord.h"
+#include "net/net.h"
 #include "updatecheck.h"
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>  // (main becomes SDL_main, which SDL's Java activity calls in libmain.so)
@@ -114,6 +115,7 @@ static void boot(const char *root) {
     dummy_init();  // (debug, MHGU_DUMMY: runtime/hle/dummy.c)
     { void kbdtrace_init(void); kbdtrace_init(); }  // (debug, MHXX: the keyboard's way, runtime/hle/kbdtrace.c)
     cheats_init();  // (cheat codes from cheats/: runtime/cheats.c)
+    latejoin_init();
     discord_init();  // (Discord Rich Presence: runtime/net/discord.c, runtime/hle/presence.c)
     { void sampler_init(void); sampler_init(); }  // (debug, Windows, MHGU_SAMPLE: runtime/sampler.c)
 

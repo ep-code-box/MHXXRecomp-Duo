@@ -118,6 +118,7 @@
     .language = 2,                                                                                  \
     .button_icons = 0,                                                                              \
     .menu_theme = THEME_HUNTER,                                                                     \
+    .forge_scale = 100, \
     .menu_scale = 100,                                                                              \
     .updates = UPDATES_ASK,                                                                         \
     .save_location = "",                                                                            \
@@ -456,6 +457,13 @@ static const char DEFAULT_INI[] =
     "; Default: Off (the launcher asks)\n"
     "HubConsent = Off\n"
     "\n"
+    "; Share the public Duo code with all players in this hub every three seconds. Off by default.\n"
+    "ShareFriendCode = Off\n"
+    "; Experimental MHXX late join. All hunters need it enabled. Restart required.\n"
+    "LateJoin = Off\n"
+    "FriendCode =\n"
+    "FriendList =\n"
+    "\n"
     "; Sync small monsters between players in multiplayer. Everyone in the hunt should use the same setting.\n"
     "; Default: On\n"
     "SyncSmallMonsters = On\n"
@@ -600,6 +608,10 @@ static const char DEFAULT_INI[] =
     "; Between 50 and 200\n"
     "; Default: 100\n"
     "MenuScale = 100\n"
+    "\n"
+    "; Forge window and plugin controls only, 50 to 300 percent\n"
+    "; Default: 100\n"
+    "ForgeMenuScale = 100\n"
     "\n"
     "; While the game runs, a small note at the bottom left when a newer release is out on GitHub (checked a minute\n"
     "; after the start, then every 30 minutes; nothing is downloaded: update from the launcher)\n"
@@ -820,6 +832,10 @@ const ConfigSetting g_settings[] = {
     {"Multiplayer", "Nickname", SET_TEXT, F(nickname), sizeof g_config.nickname, 0, 0, NULL, NULL, false, ERR_NET},
     {"Multiplayer", "Server", SET_TEXT, F(ldn_server), sizeof g_config.ldn_server, 0, 0, NULL, NULL, false, ERR_SERVER},
     {"Multiplayer", "Key", SET_TEXT, F(ldn_key), sizeof g_config.ldn_key, 0, 0, NULL, NULL, false, ERR_SERVER},
+    ON_OFF("Multiplayer", "LateJoin", late_join, true),
+    ON_OFF("Multiplayer", "ShareFriendCode", share_friend_code, false),
+    {"Multiplayer", "FriendCode", SET_TEXT, F(friend_code), sizeof g_config.friend_code, 0, 0, NULL, NULL, false, ERR_NET},
+    {"Multiplayer", "FriendList", SET_TEXT, F(friend_list), sizeof g_config.friend_list, 0, 0, NULL, NULL, false, ERR_NET},
     ON_OFF("Multiplayer", "HubConsent", hub_consent, false),
     ON_OFF("Multiplayer", "SyncSmallMonsters", sync_small_monsters, false),
     ON_OFF("Multiplayer", "ShareUrgentCredit", share_urgent, false),
@@ -850,6 +866,7 @@ const ConfigSetting g_settings[] = {
     {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0, "English|en,Spanish|es,Korean|ko|한국어", NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter,DoubleCross", NULL, false, ERR_MISC},
+    {"Application", "ForgeMenuScale", SET_INT, F(forge_scale), 0, 50, 300, NULL, NULL, false, ERR_SCALE},
     {"Application", "MenuScale", SET_INT, F(menu_scale), 0, 50, 200, NULL, NULL, false, ERR_SCALE},
     ON_OFF("Application", "UpdateNotice", update_notice, false),
     {"Application", "Updates", SET_CHOICE, F(updates), 0, 0, 0, "Ask,Auto|automatic,Off|never", NULL, false, ERR_UPDATES},
@@ -861,6 +878,7 @@ const ConfigSetting g_settings[] = {
 #undef KEYS
 #undef PAD
 #undef PAD_SOURCES
+_Static_assert(sizeof g_settings / sizeof g_settings[0] <= CONFIG_SETTINGS_MAX, "Increase the INI save table");
 const int g_nsettings = (int)(sizeof g_settings / sizeof g_settings[0]);
 
 const ConfigSetting *config_bind_setting(int bind) {

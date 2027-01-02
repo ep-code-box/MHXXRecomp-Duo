@@ -42,6 +42,7 @@
 #include "update.h"
 #include "settings_locale.h"
 #include "settings_panel.h"
+#include "net/hub_friends.h"
 #include "title_art.h"
 
 // ---------------------------------------------------------------- what the panel asks of the game (none here)
@@ -73,6 +74,8 @@ const char *voice_error(void) { return ""; }
 void voice_preview(int, int) {}
 void voice_set_player_volume(uint32_t, int) {}
 int voice_player_volume(uint32_t) { return 100; }
+void hub_new_code(char out[17]) { out[0] = 0; }
+int hub_friends_list(HubFriend *) { return 0; }
 int ldn_players(uint32_t *, char (*)[33], int) { return 0; }
 
 // launcher.log beside it: each start's steps with the time (seconds since it started), so a launcher that didn't open

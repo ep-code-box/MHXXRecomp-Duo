@@ -56,6 +56,11 @@ void vsock_peer_gone(uint32_t ip);  // a node left: its TCP connections end
 void vsock_network_down(void);      // the network is gone: every connection ends, queues empty
 
 // emsync.c: small monsters synced between the players in a zone
+struct Cpu;
+void latejoin_init(void);
+void latejoin_tick(struct Cpu *c);
+void latejoin_aux_received(const void *data, uint32_t len);
+int latejoin_started_with(void);
 void emsync_tick(void);             // each frame, from the game's input polling
 void emsync_aux_received(const void *data, uint32_t len);  // an F_AUX message from another game
 

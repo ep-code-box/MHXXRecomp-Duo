@@ -1,4 +1,5 @@
 #include "settings_panel.h"
+#include "binding_view.h"
 #include "config.h"
 #include "menu_confirm.h"
 #include "settings_locale.h"
@@ -10,6 +11,7 @@
 #include "keymap.h"
 #include "modorder.h"
 #include "net/net.h"
+#include "net/hub_friends.h"
 #include "game/addr.h"
 #include "voice.h"
 #include "services/saveedit.h"
@@ -179,9 +181,9 @@ const Theme &theme() {
 ImVec4 vec(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
 // The Mods tab: the mods folder's state (modorder.h), which is saved with the rest of the settings
 #ifdef __ANDROID__
-constexpr int PAGES = 11, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, ANDROID_PAGE = 8, SIM_PAGE = 9, TOOLS_PAGE = 10;  // (Android: the tab for its own settings)
+constexpr int PAGES = 12, FRIENDS_PAGE = 11, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, ANDROID_PAGE = 8, SIM_PAGE = 9, TOOLS_PAGE = 10;  // (Android: the tab for its own settings)
 #else
-constexpr int PAGES = 10, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, SIM_PAGE = 8, TOOLS_PAGE = 9;
+constexpr int PAGES = 11, FRIENDS_PAGE = 10, MODS_PAGE = 5, CHEATS_PAGE = 6, APP_PAGE = 7, SIM_PAGE = 8, TOOLS_PAGE = 9;
 #endif
 struct ScanResult {
     std::vector<std::string> names;  // (the order ModConflict's indexes are in)
@@ -356,6 +358,9 @@ bool equal(const Config &a, const Config &b) {
     SAME(share_deviant);
     SAME(quest_hold_send);
     SAME(hub_consent);
+    SAME(share_friend_code);
+    SAME(late_join);
+    if (strcmp(a.friend_code, b.friend_code) || strcmp(a.friend_list, b.friend_list)) return false;
     SAME(title_back_exit);
     SAME(quest_skip);
     SAME(quest_skip_online);
@@ -378,6 +383,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(discord);
     SAME(discord_hunter);
     SAME(language);
+    SAME(forge_scale);
     SAME(menu_scale);
     SAME(menu_confirm);
     SAME(confirm_exit);
@@ -889,6 +895,76 @@ std::vector<std::string> pad_source_names() {
         v.push_back(tr(names[layout][i]));
     return v;
 }
+// MHGU binding_view uses SDL button numbers plus 0x2000, with two extra axis codes.
+// Keep MHXX's persisted PAD_SRC values and the existing capture/validation path.
+static int pad_code(int source) {
+    static constexpr int codes[] = {
+        SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
+        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, 0x40, 0x41, SDL_GAMEPAD_BUTTON_START,
+        SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+        SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+        SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1, SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,
+        SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, SDL_GAMEPAD_BUTTON_MISC1, SDL_GAMEPAD_BUTTON_TOUCHPAD};
+    static_assert(sizeof codes / sizeof *codes == PAD_SRCS - PAD_SRC_SOUTH);
+    return source >= PAD_SRC_SOUTH && source < PAD_SRCS ? 0x2000 + codes[source - PAD_SRC_SOUTH] : 0;
+}
+
+static int effective_pad(int button) {
+    int src = s.draft.pad_binds[button];
+    if (src != PAD_SRC_DEFAULT) return src;
+    if (button <= PAD_Y && (s.draft.face_buttons == FACE_POSITION || host_pad_layout() == 1))
+        button ^= 1;
+    return PAD_SRC_SOUTH + button;
+}
+
+static bool binding_picture(float available_height) {
+    bool pad = s.view == View::PadCapture;
+    if (!pad && (s.view != View::KeyCapture || s.capture_bind < 0)) return false;
+    std::map<int, std::vector<BVAction>> actions;
+    std::vector<int> selected;
+    auto add = [&](int code, int index, const char *label, bool active) {
+        if (!code) return;
+        actions[code].push_back({index, label, active});
+        if (active) selected.push_back(code);
+    };
+    if (pad) {
+        for (int i = 0; i < PAD_BINDS; ++i)
+            add(pad_code(effective_pad(i)), i, tr(pad_titles[i]), i == s.capture_pad);
+    } else {
+        for (int i = 0; i < BINDS; ++i)
+            for (int key : s.draft.binds[i]) add(key, i, tr(bind_titles[i]), i == s.capture_bind);
+    }
+    std::vector<BVInput> inputs;
+    for (auto &it : actions)
+        inputs.push_back({it.first, it.second.data(), (int)it.second.size(), it.second.size() > 1});
+    const Theme &t = theme();
+    BVParams params;
+    params.scheme = pad ? BV_CONTROLLER : BV_KEYBOARD;
+    params.inputs = inputs.data();
+    params.n_inputs = (int)inputs.size();
+    params.selected_list = selected.data();
+    params.n_selected = (int)selected.size();
+    params.capturing = true;
+    params.time_s = (float)ImGui::GetTime();
+    params.font_px = ImGui::GetFontSize();
+    params.colors = bv_colors_from(t.panel, t.text_dim, t.text, t.text_dim, t.accent, t.accent_bright, t.warn,
+                                   IM_COL32(120, 240, 170, 255));
+    params.click_hint = tr("Select an input to assign it.");
+    params.max_height = std::max(params.font_px * 8, available_height);
+    float room = ImGui::GetContentRegionAvail().x;
+    if (room < 160) return false;
+    float width = bv_fit_width(params, room);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (room - width) * .5f);
+    BVResult hit = bv_draw("##bindview", width, bv_height(params, width), params);
+    if (hit.clicked && !hit.reserved) {
+        if (pad) {
+            for (int src = PAD_SRC_SOUTH; src < PAD_SRCS; ++src)
+                if (pad_code(src) == hit.clicked) captured_pad = src;
+        } else captured_key = hit.clicked;
+    }
+    return ImGui::IsItemHovered();
+}
+
 void capture_pad(int pad) {
     s.capture_pad = pad;
     s.capture_pad_since = SDL_GetTicksNS();
@@ -989,6 +1065,7 @@ void reset_section() {
         memcpy(c.pad_binds, f.pad_binds, sizeof c.pad_binds);
         break;
     case 3:
+        c.late_join = f.late_join;
         c.ldn_port = f.ldn_port;
         SDL_strlcpy(c.ldn_join, f.ldn_join, sizeof c.ldn_join);
         SDL_strlcpy(c.nickname, f.nickname, sizeof c.nickname);
@@ -1007,7 +1084,11 @@ void reset_section() {
         c.hp = f.hp;
         quest_keys();
         break;
+    case FRIENDS_PAGE:
+        c.share_friend_code = 0;
+        break;
     case MODS_PAGE:
+        c.forge_scale = f.forge_scale;
         for (auto &m : mods.draft)
             m.on = m.name[0] != '_';
         std::sort(mods.draft.begin(), mods.draft.end(),
@@ -1642,6 +1723,80 @@ void sim_rows(std::vector<Row> &r) {
     }, in_game && !charm_done && x.build.charm.src >= 0);
     if (!in_game) info(r, "sim.ingame", "호석·장식주 넣기", "게임에 들어간 뒤(마을에서) 할 수 있어요");
 }
+static std::string friend_label(const char *code) {
+    return fmt("%.4s-%.4s-%.4s-%.4s", code, code + 4, code + 8, code + 12);
+}
+
+static bool change_friend(const std::string &typed, bool remove, std::string &error) {
+    char code[17];
+    if (!hub_normalize(typed.c_str(), code) || !strcmp(code, s.draft.friend_code)) {
+        error = tr("Enter another player's 16-character code.");
+        return false;
+    }
+    std::string list = std::string(" ") + s.draft.friend_list + " ";
+    size_t pos = list.find(std::string(" ") + code + " ");
+    if (pos != std::string::npos) {
+        if (!remove) { error = tr("Already on your list."); return false; }
+        list.erase(pos, 17);
+    } else if (!remove) {
+        if (list.size() > 2) list.insert(list.size() - 1, " ");
+        list.insert(list.size() - 1, code);
+    }
+    list = list.size() <= 2 ? "" : list.substr(1, list.size() - 2);
+    if (list.size() >= sizeof s.draft.friend_list) { error = tr("Friend list full."); return false; }
+    SDL_strlcpy(s.draft.friend_list, list.c_str(), sizeof s.draft.friend_list);
+    return true;
+}
+
+static void friend_rows(std::vector<Row> &r) {
+    Config &c = s.draft;
+    char own[17];
+    if (!hub_normalize(c.friend_code, own)) {
+        action(r, "friends.create", tr("Create my Duo code"), [] { hub_new_code(s.draft.friend_code); });
+    } else {
+        header(r, "friends.mine", std::string(tr("My Duo code")) + "   " + friend_label(own));
+        add_bool(r, "friends.share", "Share code in hubs", &c.share_friend_code, ini("ShareFriendCode"));
+        r.back().help = tr("After Save, share your public code with everyone in each hub. Codes do not verify identity. No server lookup.");
+    }
+    action(r, "friends.add", tr("Add by Duo code"), [] {
+        keyboard(tr("Add by Duo code"), "", 24, [](const std::string &typed, std::string &error) {
+            return change_friend(typed, false, error);
+        });
+    });
+    HubFriend peers[HUB_RECENT];
+    int count = hub_friends_list(peers);
+    std::set<std::string> saved;
+    header(r, "friends.saved", tr("Saved codes"));
+    std::string list = c.friend_list;
+    for (size_t i = 0; i < list.size();) {
+        size_t end = list.find(' ', i);
+        char code[17];
+        bool valid = hub_normalize(list.substr(i, end - i).c_str(), code);
+        i = end == std::string::npos ? list.size() : end + 1;
+        if (!valid || !saved.insert(code).second) continue;
+        std::string id = code;
+        action(r, "friend." + id, friend_label(code), [id] { change_friend(id, true, s.error); });
+        r.back().help = tr("Select to remove this code. Save to apply.");
+        for (int j = 0; j < count; ++j)
+            if (id == peers[j].code && peers[j].present)
+                r.back().value = std::string(tr("In this hub")) + "  " + peers[j].name;
+    }
+    if (saved.empty()) header(r, "friends.empty", tr("None"));
+    for (int pass = 0; pass < 2; ++pass) {
+        header(r, pass ? "friends.recent" : "friends.here", pass ? tr("Recent players this session") : tr("In this hub"));
+        bool any = false;
+        for (int j = 0; j < count; ++j) {
+            std::string id = peers[j].code;
+            if (peers[j].present != (pass == 0) || saved.count(id)) continue;
+            any = true;
+            action(r, "peer." + id, friend_label(id.c_str()), [id] { change_friend(id, false, s.error); });
+            r.back().value = peers[j].name;
+            r.back().help = tr("Select to add this code. Save to apply.");
+        }
+        if (!any) header(r, pass ? "recent.none" : "here.none", tr("None"));
+    }
+}
+
 std::vector<Row> main_rows() {
     std::vector<Row> r;
     Config &c = s.draft;
@@ -1916,6 +2071,8 @@ std::vector<Row> main_rows() {
         text(r, "key", "Matchmaking key", c.ldn_key, sizeof c.ldn_key, *c.ldn_key ? c.ldn_key : tr("Public"), ini("Key"));
 #endif
         hub_check(r);
+        add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
+        r.back().help = tr("Requires a restart and compatible builds for every hunter. Untested on a live hunt. Use only in a trusted hub.");
         header(r, "discord.header", "Discord");
         add_bool(r, "discord", "Discord Rich Presence", &c.discord, ini("RichPresence"));
         add_bool(r, "discord.hunter", "Show hunter name and HR", &c.discord_hunter, ini("ShowHunter"));
@@ -2004,7 +2161,12 @@ std::vector<Row> main_rows() {
                 row.help = per_quest;
         break;
     }
+    case FRIENDS_PAGE:
+        friend_rows(r);
+        break;
     case MODS_PAGE:
+        number(r, "mods.forge.scale", "Forge menu scale (%)", &c.forge_scale, (int)lo("ForgeMenuScale"),
+               (int)hi("ForgeMenuScale"), 10, ini("ForgeMenuScale"));
         mods_rows(r);
         break;
     case CHEATS_PAGE:
@@ -2204,7 +2366,7 @@ const std::vector<int> &shown_pages() {
     int was = s.page;
     for (int p = 0; p < PAGES; p++) {
         if (!launcher_mode) { pages.push_back(p); continue; }
-        if (p == CHEATS_PAGE || p == SIM_PAGE || p == TOOLS_PAGE) continue;
+        if (p == FRIENDS_PAGE || p == CHEATS_PAGE || p == SIM_PAGE || p == TOOLS_PAGE) continue;
         s.page = p;
         for (const Row &row : main_rows())
             if (!row.header && row.id != "save") { pages.push_back(p); break; }
@@ -2734,6 +2896,7 @@ void mouse_drag(ImGuiViewport *vp, float width) {
 void settings_panel_request_close() { request_exit.store(true); }
 void settings_panel_request_back() { request_back.store(true); }
 bool settings_panel_dirty() { return is_dirty.load(); }
+int settings_panel_forge_scale() { return s.editing ? s.draft.forge_scale : config_editable().forge_scale; }
 int settings_panel_theme() { return s.editing ? s.draft.menu_theme : config_editable().menu_theme; }
 bool settings_panel_confirming() { return is_confirming.load() || request_exit.load(); }
 bool settings_panel_key(int scancode) {
@@ -2932,7 +3095,7 @@ void settings_panel(bool *open) {
 #ifdef __ANDROID__
                                , "Android"
 #endif
-                               , "Build simulator", "Save tools"
+                               , "Build simulator", "Save tools", "Friends"
         };
         float avail = ImGui::GetContentRegionAvail().x;
         float fw = ImGui::GetFontSize();
@@ -3092,6 +3255,7 @@ void settings_panel(bool *open) {
             ImGui::TextWrapped("%s", text.c_str());
         }
     }
+    bool over_picture = binding_picture(vp->WorkSize.y - 2 * margin - ImGui::GetFontSize() * 13);
     auto rows = rows_for_view(open);
     std::vector<Row> options;  // (a dropdown open: the controller moves in it)
     if (s.dropdown.open)
@@ -3200,7 +3364,7 @@ void settings_panel(bool *open) {
     is_pad_capturing = *open && s.view == View::PadCapture;
     // (a click on the capture view's buttons is theirs; anywhere else it is the mouse button chosen)
     capture_mouse = *open && s.view == View::KeyCapture && s.capture_bind >= 0;  // (from MHGU Recomp 534dbc7: side
-    capture_pointing = s.pointing;  // buttons too with the pointer on the view)
+    capture_pointing = s.pointing || over_picture;  // buttons too with the pointer on the view)
     capture_wheel = *open && s.view == View::KeyCapture && s.capture_bind >= 0;  // (the capture view doesn't scroll)
     if (!*open)
         s.editing = false;

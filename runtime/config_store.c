@@ -86,6 +86,8 @@ static float get_float(SDL_AtomicInt *slot) {
     int bits = SDL_GetAtomicInt(slot); float value; memcpy(&value, &bits, sizeof value); return value;
 }
 static SDL_SpinLock live_ldn_lock;  // [Multiplayer] Server / Key / Join: read by the network threads (runtime/net/ldn.c)
+#include "net/hub_friends.h"
+static char live_friend_code[17];
 static char live_ldn_server[sizeof saved.ldn_server], live_ldn_key[sizeof saved.ldn_key], live_ldn_join[sizeof saved.ldn_join];
 static SDL_SpinLock live_hp_lock;  // [Monster HP], HubHP: read when a large monster's HP is set (runtime/hle/hpscale.c)
 static HpScale live_hp;
@@ -132,6 +134,11 @@ static void publish_live(const Config *c, bool all) {
     for (int i = 0; i < BINDS; i++)
         for (int k = 0; k < BIND_KEYS; k++)
             if (all || c->binds[i][k] != saved.binds[i][k]) SDL_SetAtomicInt(&live_binds[i][k], c->binds[i][k]);
+    if (all || c->share_friend_code != saved.share_friend_code || strcmp(c->friend_code, saved.friend_code)) {
+        SDL_LockSpinlock(&live_ldn_lock);
+        if (!c->share_friend_code || !hub_normalize(c->friend_code, live_friend_code)) live_friend_code[0] = 0;
+        SDL_UnlockSpinlock(&live_ldn_lock);
+    }
     if (all || strcmp(c->ldn_server, saved.ldn_server) || strcmp(c->ldn_key, saved.ldn_key) || strcmp(c->ldn_join, saved.ldn_join)) {
         SDL_LockSpinlock(&live_ldn_lock);
         if (all || strcmp(c->ldn_server, saved.ldn_server)) memcpy(live_ldn_server, c->ldn_server, sizeof live_ldn_server);
@@ -197,6 +204,12 @@ int config_live_village_in_hub(void) { return SDL_GetAtomicInt(&live_village); }
 int config_live_ldn_port(void) { return SDL_GetAtomicInt(&live_ldn_port); }
 int config_live_sync_small_monsters(void) { return SDL_GetAtomicInt(&live_sync_zako); }
 int config_live_bonus_content(void) { return SDL_GetAtomicInt(&live_bonus); }
+bool config_live_friend_code(char out[17]) {
+    SDL_LockSpinlock(&live_ldn_lock);
+    memcpy(out, live_friend_code, 17);
+    SDL_UnlockSpinlock(&live_ldn_lock);
+    return out[0] != 0;
+}
 void config_live_ldn_join(char *join, size_t size) {
     SDL_LockSpinlock(&live_ldn_lock);
     SDL_strlcpy(join, live_ldn_join, size);
@@ -294,7 +307,7 @@ bool config_validate(const Config *c, char *error, size_t size) {
 
 // What config_save writes: a setting of the table (setting) or a Quest<number> entry (setting NULL)
 typedef struct { const ConfigSetting *setting; const char *section; char key[64], value[256]; bool seen; } Entry;
-#define ENTRY_MAX (HP_QUESTS_MAX + 128)  // (every setting of g_settings, 67 now, and the quests set apart)
+#define ENTRY_MAX (HP_QUESTS_MAX + CONFIG_SETTINGS_MAX)
 static void normalize(const char *s, char *out, size_t size) {
     size_t n = 0;
     for (; *s && n + 1 < size; s++)

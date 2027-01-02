@@ -37,6 +37,7 @@
 #include "../overlay.h"
 #include "../settings_locale.h"
 #include "net.h"
+#include "hub_friends.h"
 #include "../voice.h"
 #include "../cpu.h"
 #include "../game/addr.h"
@@ -678,6 +679,96 @@ void ldn_send_aux(const void *data, uint32_t len) {
     }
 }
 
+// Only the optional auxiliary stream is used. Old MHXX peers ignore unknown messages.
+// Peers self-report codes. Nothing from a card grants access or changes game state.
+typedef struct {
+    HubFriend player;
+    uint8_t session[16], mac[6];
+    uint32_t ip;
+    uint64_t seen;
+} HubVisit;
+static HubVisit visits[HUB_RECENT];  // L.mu
+static int nvisits;
+
+void hub_new_code(char out[17]) {
+    uint8_t bytes[16];
+    rand_bytes(bytes, sizeof bytes);
+    for (int i = 0; i < 16; i++) out[i] = HUB_ALPHABET[bytes[i] & 31];
+    out[16] = 0;
+}
+
+static const uint8_t *hub_node_locked(uint32_t ip) {
+    if (!ldn_net_up() || !ip || ip == L.own_ip) return NULL;
+    for (int i = 0; i < MAX_NODES && i < L.info[NI_NODE_MAX]; i++) {
+        const uint8_t *nd = node_at(L.info, i);
+        if (nd[NODE_CONNECTED] && rd32(nd + NODE_IP) == ip) return nd;
+    }
+    return NULL;
+}
+
+static void hub_receive(const uint8_t *data, int len) {
+    char mine[17];
+    if (!hub_card_ok(data, len) || !config_live_friend_code(mine) || !memcmp(data + 8, mine, 16)) return;
+    uint32_t ip = rd32(data + 4);
+    pthread_mutex_lock(&L.mu);
+    const uint8_t *nd = hub_node_locked(ip);
+    if (nd) {
+        int index = 0;
+        while (index < nvisits && memcmp(visits[index].player.code, data + 8, 16)) index++;
+        if (index == nvisits) {
+            if (nvisits < HUB_RECENT) nvisits++;
+            else index--;
+        }
+        memmove(visits + 1, visits, index * sizeof *visits);
+        HubVisit *v = &visits[0];
+        memcpy(v->player.code, data + 8, 16);
+        memcpy(v->player.name, nd + NODE_NAME, 32);
+        for (int j = 0; j < 32 && v->player.name[j]; ++j)
+            if ((unsigned char)v->player.name[j] < 32) v->player.name[j] = ' ';
+        memcpy(v->mac, nd + NODE_MAC, 6);
+        memcpy(v->session, L.info + NI_SESSION_ID, 16);
+        v->ip = ip;
+        v->seen = plat_now_ns();
+    }
+    pthread_mutex_unlock(&L.mu);
+}
+
+int hub_friends_list(HubFriend out[HUB_RECENT]) {
+    char mine[17];
+    if (!config_live_friend_code(mine)) return 0;
+    pthread_mutex_lock(&L.mu);
+    uint64_t now = plat_now_ns();
+    int count = nvisits;
+    for (int i = 0; i < count; i++) {
+        HubVisit *v = &visits[i];
+        const uint8_t *nd = hub_node_locked(v->ip);
+        out[i] = v->player;
+        out[i].present = nd && now - v->seen < 15000000000ull &&
+            !memcmp(nd + NODE_MAC, v->mac, 6) && !memcmp(L.info + NI_SESSION_ID, v->session, 16);
+    }
+    pthread_mutex_unlock(&L.mu);
+    return count;
+}
+
+void hub_friends_tick(void) {
+    static uint64_t next;
+    uint64_t now = plat_now_ns();
+    if (now < next) return;
+    next = now + 3000000000ull;
+    char mine[17];
+    if (!config_live_friend_code(mine)) {
+        pthread_mutex_lock(&L.mu);
+        nvisits = 0;
+        pthread_mutex_unlock(&L.mu);
+        return;
+    }
+    if (!ldn_net_up()) return;
+    uint8_t card[HUB_CARD_LEN] = {HUB_CARD_MAGIC, 'X', 'F', 1};
+    wr32(card + 4, ldn_own_ip());
+    memcpy(card + 8, mine, 16);
+    ldn_send_aux(card, sizeof card);
+}
+
 // ---- MHGU_LDN_LAG=<ms>: received packets wait that long before they go on (testing high ping: set it on both
 // ends, the round trip grows by twice the value). Kept in arrival order by one delivery thread.
 typedef struct Delayed { struct Delayed *next; uint64_t due; int from; VPacket p; uint32_t len; uint8_t data[]; } Delayed;
@@ -919,9 +1010,14 @@ static void *station_thread(void *arg) {
             p.src_ip = ip;  // (a station speaks for itself only)
             link_received(slot, &p, buf + sizeof p, (uint32_t)n - sizeof p);
         } else if (type == F_AUX && n > 0) {  // to the host's own game and on to the other stations
+            if (hub_card_ok(buf, n)) {
+                wr32(buf + 4, ip);  // a station can announce only its own node
+                hub_receive(buf, n);
+            }
             emsync_aux_received(buf, (uint32_t)n);
             hpscale_aux_received(buf, (uint32_t)n);
             questskip_aux_received(buf, (uint32_t)n);
+            latejoin_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
             for (int i = 1; i < MAX_NODES; i++)
                 if (i != slot && L.nodes[i].alive) link_send(&L.nodes[i], F_AUX, buf, (uint32_t)n, NULL, 0);
@@ -1575,9 +1671,11 @@ static void *uplink_thread(void *arg) {
             uint32_t r = rd32(buf);  // (nn::ldn's reasons are 0 to 6: anything else is a lost signal)
             reason = r <= DR_SIGNAL_LOST ? (int)r : DR_SIGNAL_LOST;
         } else if (type == F_AUX && n > 0) {
+            if (buf[0] == HUB_CARD_MAGIC) hub_receive(buf, n);
             emsync_aux_received(buf, (uint32_t)n);
             hpscale_aux_received(buf, (uint32_t)n);
             questskip_aux_received(buf, (uint32_t)n);
+            latejoin_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
         }
     }

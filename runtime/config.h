@@ -96,6 +96,7 @@ typedef struct {
     int volume;               // host master volume, 0..100; independent of the game's music / SFX settings
     int button_icons;         // 0: Xbox, 1: Switch, 2: PlayStation (visual guides only)
     int language;             // 0: English, 1: Spanish, 2: Korean (host menu only)
+    int forge_scale;          // Forge menu only, percent
     int menu_scale;           // host UI text/layout scale, 50..200 percent
     int menu_confirm;         // independent confirmation policy for the host settings menu
     int confirm_exit;         // ask before closing the application
@@ -125,6 +126,9 @@ typedef struct {
     int voice_volume;         // [Voice] VoiceVolume: the other players' voices, 0..100 % (config_voice_gain)
     int combo_window;         // [Controls] ComboInputWindow: COMBO_*, how long a press waits for a second button
     char ldn_server[256];     // [Multiplayer] Server: hub server for internet hubs (host[:port]); "" the default, "Off" none
+    int late_join;            // experimental, restart required
+    int share_friend_code;
+    char friend_code[17], friend_list[256];  // Duo opt-in hub identification, space-separated favourites
     int hub_consent;          // [Multiplayer] HubConsent: the player agreed to what the hub server keeps (net/ldn.c: none
                               // of its requests is sent without it; the launcher asks once, the Network page can change it)
     char ldn_key[64];         // [Multiplayer] Key: matchmaking key, hubs seen only by players with the same; "" public
@@ -210,6 +214,7 @@ typedef struct {
     bool restart;               // takes effect at the next start, not at once
     const char *error;          // config_validate's message for a bad value (English: settings_locale.h translates)
 } ConfigSetting;
+#define CONFIG_SETTINGS_MAX 192
 extern const ConfigSetting g_settings[];
 extern const int g_nsettings;
 const ConfigSetting *config_setting(const char *key);  // by key or another spelling of it; NULL: none
@@ -266,6 +271,7 @@ int config_live_discord_hunter(void);  // [Discord] ShowHunter
 int config_live_quest_hold_send(void);  // [Quest Rewards] HoldASend (hle/rewardbox.c)
 int config_live_share_deviant(void);   // [Multiplayer] ShareDeviantCredit
 int config_live_share_urgent(void);    // [Multiplayer] ShareUrgentCredit
+bool config_live_friend_code(char out[17]);
 int config_live_hub_consent(void);     // [Multiplayer] HubConsent (net/ldn.c)
 int config_live_title_back_exit(void); // [Application] TitleBackExit
 int config_live_quest_skip(void);      // [Application] QuestClearSkip

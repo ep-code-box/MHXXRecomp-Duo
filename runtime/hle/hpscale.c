@@ -58,6 +58,8 @@ static uint32_t quest_no(void) {
 }
 
 static int hunters(void) {
+    int start = latejoin_started_with();
+    if (start) return start;
     uint32_t sel = LDG(G_SELECTOR);
     int n = sane(sel) ? (int)LD32(sel + A_SEL_JOINED) : 0;
     if (n >= 1 && n <= 4) return n;

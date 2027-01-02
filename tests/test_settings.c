@@ -90,6 +90,18 @@ int main(int argc, char **argv) {
     config_live_hp(&live_hp);
     assert(live_hp.scale[2] == 3.5f && config_live_hp_village() == 1.5f && !config_live_village_in_hub());
     assert(!config_restart_key("1Player") && !config_restart_key("HubHP") && !config_restart_key("VillageQuestsInHub"));
+    char code[17];
+    assert(c.forge_scale == 100 && !c.late_join && !c.share_friend_code && !config_live_friend_code(code));
+    assert(config_restart_key("LateJoin") && !config_restart_key("ForgeMenuScale"));
+    c.forge_scale = 300;
+    c.share_friend_code = 1;
+    strcpy(c.friend_code, "0123456789ABCDEF");
+    strcpy(c.friend_list, "ABCDEF0123456789");
+    assert(config_save(&c, error, sizeof error));
+    assert(config_live_friend_code(code) && !strcmp(code, c.friend_code));
+    assert(!strcmp(config_editable().friend_list, c.friend_list));
+    c.share_friend_code = 0;
+    assert(config_save(&c, error, sizeof error) && !config_live_friend_code(code));
     c.ldn_port = 40123; snprintf(c.ldn_join, sizeof c.ldn_join, "10.0.0.7:40124"); c.sync_small_monsters = 1;
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));  // the next hub / search / zone
     char join[256]; config_live_ldn_join(join, sizeof join);
@@ -121,6 +133,8 @@ int main(int argc, char **argv) {
     assert(strstr(text, "Language = Spanish") && strstr(text, "ButtonIcons = PlayStation"));
     // Invalid edits must leave both the file and the live audio setting intact.
     Config bad=c;bad.menu_confirm=3;assert(!config_save(&bad,error,sizeof error));
+    bad=c;bad.forge_scale=301;assert(!config_save(&bad,error,sizeof error));
+    bad.forge_scale=49;assert(!config_save(&bad,error,sizeof error));
     bad=c;bad.menu_scale=49;assert(!config_save(&bad,error,sizeof error));
     bad.menu_scale=201;assert(!config_save(&bad,error,sizeof error));
     bad = c; bad.button_icons = 3;
