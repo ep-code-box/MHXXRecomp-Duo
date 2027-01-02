@@ -74,6 +74,10 @@ const char *voice_error(void) { return ""; }
 void voice_preview(int, int) {}
 void voice_set_player_volume(uint32_t, int) {}
 int voice_player_volume(uint32_t) { return 100; }
+void duo_lobby_status(DuoLobby *out) { *out = {}; }
+void duo_friend_action(const char *, bool) {}
+void duo_remove_guest(const uint8_t *, uint32_t, uint32_t) {}
+void duo_lock_hub(const uint8_t *, bool) {}
 void hub_new_code(char out[17]) { out[0] = 0; }
 int hub_friends_list(HubFriend *) { return 0; }
 int ldn_players(uint32_t *, char (*)[33], int) { return 0; }

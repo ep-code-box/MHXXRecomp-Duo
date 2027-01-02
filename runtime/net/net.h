@@ -57,6 +57,11 @@ void vsock_network_down(void);      // the network is gone: every connection end
 
 // emsync.c: small monsters synced between the players in a zone
 struct Cpu;
+#define DUO_HIT_HELLO_SIZE 12
+#define DUO_HIT_MAGIC 0xEBu  // MHXX uses GU's 0xE7 for voice.
+void hitsync_init(void);
+void hitsync_tick(void);
+void hitsync_aux_received(const void *data, uint32_t len);
 void latejoin_init(void);
 void latejoin_tick(struct Cpu *c);
 void latejoin_aux_received(const void *data, uint32_t len);

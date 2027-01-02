@@ -1,5 +1,5 @@
 // Local Duo friend codes. These identify a preference, never an authenticated account.
-// Same printable alphabet as GU. No server registration and no reuse of the private port ID.
+// Same printable alphabet as GU. Server presence needs a separate opt-in.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -42,6 +42,23 @@ static inline bool hub_card_ok(const uint8_t *data, int size) {
 #ifdef __cplusplus
 extern "C" {
 #endif
+enum { DUO_OFF, DUO_WAIT, DUO_READY, DUO_UNAVAILABLE };
+typedef struct {
+    char code[17];
+    bool online, hosting, invited, sent, selected;
+} DuoPeer;
+typedef struct {
+    int status, count, guests;
+    struct { uint32_t ip, token; char name[33]; } guest[8];
+    DuoPeer peers[15];
+    bool host, locked;
+    uint8_t session[16];
+} DuoLobby;
+void duo_lobby_status(DuoLobby *out);
+void duo_friend_action(const char *code, bool invite);
+void duo_remove_guest(const uint8_t session[16], uint32_t ip, uint32_t token);
+void duo_lock_hub(const uint8_t session[16], bool lock);
+void duo_presence_tick(void);
 void hub_new_code(char out[17]);
 void hub_friends_tick(void);
 int hub_friends_list(HubFriend out[HUB_RECENT]);

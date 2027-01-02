@@ -116,6 +116,7 @@ static void boot(const char *root) {
     { void kbdtrace_init(void); kbdtrace_init(); }  // (debug, MHXX: the keyboard's way, runtime/hle/kbdtrace.c)
     cheats_init();  // (cheat codes from cheats/: runtime/cheats.c)
     latejoin_init();
+    hitsync_init();
     discord_init();  // (Discord Rich Presence: runtime/net/discord.c, runtime/hle/presence.c)
     { void sampler_init(void); sampler_init(); }  // (debug, Windows, MHGU_SAMPLE: runtime/sampler.c)
 

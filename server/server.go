@@ -154,6 +154,7 @@ type ipState struct {
 }
 
 type Server struct {
+	friends map[friendKey]friendVisit // optional, in memory only, under mu
 	cfg     Config
 	mu      sync.Mutex
 	hubs    map[uint64]*hub
@@ -251,6 +252,11 @@ func (s *Server) Serve() error {
 func (s *Server) janitor() {
 	for range time.Tick(time.Minute) {
 		s.mu.Lock()
+		for k, v := range s.friends {
+			if !time.Now().Before(v.until) {
+				delete(s.friends, k)
+			}
+		}
 		for ip, st := range s.ips {
 			if st.conns == 0 && st.hubs == 0 && time.Since(st.seen) > 5*time.Minute {
 				delete(s.ips, ip)
@@ -416,6 +422,35 @@ func (s *Server) handle(c *net.TCPConn) {
 	copy(room[:], p[8:24])
 	body := p[headerSize:]
 	switch t {
+	case tPresence:
+		if !s.allowRequest(ip) {
+			sendError(c, errBusy)
+			return
+		}
+		reply, code := s.presence(proto, room, pid, body, time.Now())
+		if code != 0 {
+			sendError(c, code)
+			return
+		}
+		writeFrame(c, frame(tFriends, reply))
+	case tFind:
+		if len(body) != 8 {
+			sendError(c, errBadReq)
+			return
+		}
+		if !s.allowRequest(ip) {
+			sendError(c, errBusy)
+			return
+		}
+		id := binary.LittleEndian.Uint64(body)
+		s.mu.Lock()
+		h := s.hubs[id]
+		out := u32(0)
+		if h != nil && h.proto == proto && h.room == room {
+			out = append(append(u32(1), u64(id)...), h.info[:]...)
+		}
+		s.mu.Unlock()
+		writeFrame(c, frame(tHubs, out))
 	case tList:
 		if !s.allowRequest(ip) {
 			sendError(c, errBusy)

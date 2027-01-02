@@ -106,6 +106,8 @@ struct State {
     int leave_to = 0;               // View::Exit: 0 the desktop, 1 the launcher (mhxx-launcher)
     int capture_pad = 0;            // the Switch button (PAD_*) a controller button is being chosen for
     uint64_t capture_pad_since = 0;  // when that began (SDL_GetTicksNS): it gives up after PAD_CAPTURE_SECONDS
+    uint64_t remove_deadline = 0;
+    uint32_t remove_token = 0;
     bool aspect_custom = false;      // Aspect ratio: Custom chosen (its number shown though it is one of the named ones)
 } s;
 std::atomic<bool> request_exit, request_back, is_dirty, is_confirming, is_capturing, capture_mouse, capture_wheel,
@@ -359,7 +361,9 @@ bool equal(const Config &a, const Config &b) {
     SAME(quest_hold_send);
     SAME(hub_consent);
     SAME(share_friend_code);
+    SAME(friend_presence);
     SAME(late_join);
+    SAME(lag_compensation);
     if (strcmp(a.friend_code, b.friend_code) || strcmp(a.friend_list, b.friend_list)) return false;
     SAME(title_back_exit);
     SAME(quest_skip);
@@ -1066,6 +1070,7 @@ void reset_section() {
         break;
     case 3:
         c.late_join = f.late_join;
+        c.lag_compensation = f.lag_compensation;
         c.ldn_port = f.ldn_port;
         SDL_strlcpy(c.ldn_join, f.ldn_join, sizeof c.ldn_join);
         SDL_strlcpy(c.nickname, f.nickname, sizeof c.nickname);
@@ -1085,7 +1090,7 @@ void reset_section() {
         quest_keys();
         break;
     case FRIENDS_PAGE:
-        c.share_friend_code = 0;
+        c.share_friend_code = c.friend_presence = 0;
         break;
     case MODS_PAGE:
         c.forge_scale = f.forge_scale;
@@ -1751,12 +1756,42 @@ static bool change_friend(const std::string &typed, bool remove, std::string &er
 static void friend_rows(std::vector<Row> &r) {
     Config &c = s.draft;
     char own[17];
+    DuoLobby lobby = {};
+    duo_lobby_status(&lobby);
+    if (lobby.host) {
+        action(r, "friends.lock", tr(lobby.locked ? "Allow new hunters" : "Lock hub to new hunters"),
+               [lobby] { duo_lock_hub(lobby.session, !lobby.locked); });
+        for (int i = 0; i < lobby.guests; i++) {
+            auto guest = lobby.guest[i];
+            bool ready = s.remove_token == guest.token && SDL_GetTicks() < s.remove_deadline;
+            std::string title = tr(ready ? "Press again to remove" : "Remove from hub");
+            action(r, "remove." + std::to_string(guest.ip), title + "  " + guest.name, [lobby, guest, ready] {
+                if (ready && guest.token == s.remove_token && SDL_GetTicks() < s.remove_deadline) {
+                    s.remove_deadline = 0;
+                    duo_remove_guest(lobby.session, guest.ip, guest.token);
+                } else {
+                    s.remove_token = guest.token;
+                    s.remove_deadline = SDL_GetTicks() + 4000;
+                }
+            });
+        }
+    }
     if (!hub_normalize(c.friend_code, own)) {
         action(r, "friends.create", tr("Create my Duo code"), [] { hub_new_code(s.draft.friend_code); });
     } else {
         header(r, "friends.mine", std::string(tr("My Duo code")) + "   " + friend_label(own));
         add_bool(r, "friends.share", "Share code in hubs", &c.share_friend_code, ini("ShareFriendCode"));
         r.back().help = tr("After Save, share your public code with everyone in each hub. Codes do not verify identity. No server lookup.");
+    }
+    if (hub_normalize(c.friend_code, own)) {
+        add_bool(r, "friends.presence", "Online friends and invitations", &c.friend_presence, ini("FriendPresence"));
+        r.back().help = tr("After Save, send my code and saved codes to the hub server. Only mutual friends see my status. Requires hub consent and a compatible server.");
+        if (c.friend_presence) {
+            const char *status = !c.hub_consent ? "Hub consent required" : !*c.friend_list ? "Add a friend first" :
+                lobby.status == DUO_UNAVAILABLE ? "Friends unavailable on this server" :
+                lobby.status == DUO_READY ? "Friend status updated" : "Waiting for server or saved settings";
+            header(r, "friends.status", tr(status));
+        }
     }
     action(r, "friends.add", tr("Add by Duo code"), [] {
         keyboard(tr("Add by Duo code"), "", 24, [](const std::string &typed, std::string &error) {
@@ -1777,9 +1812,23 @@ static void friend_rows(std::vector<Row> &r) {
         std::string id = code;
         action(r, "friend." + id, friend_label(code), [id] { change_friend(id, true, s.error); });
         r.back().help = tr("Select to remove this code. Save to apply.");
+        const DuoPeer *peer = nullptr;
+        if (c.friend_presence && c.hub_consent)
+            for (int j = 0; j < lobby.count; ++j)
+                if (id == lobby.peers[j].code && lobby.peers[j].online) peer = &lobby.peers[j];
+        if (peer) r.back().value = tr(peer->invited ? "Invited you" : peer->hosting ? "Hosting a hub" : "Online");
         for (int j = 0; j < count; ++j)
             if (id == peers[j].code && peers[j].present)
                 r.back().value = std::string(tr("In this hub")) + "  " + peers[j].name;
+        if (peer && lobby.host && !lobby.locked) {
+            action(r, "invite." + id, tr(peer->sent ? "Cancel invitation" : "Invite to my hub"),
+                   [id] { duo_friend_action(id.c_str(), true); });
+            r.back().help = tr("Invite one friend for 90 seconds. A new invitation replaces the previous one.");
+        } else if (peer && peer->hosting && !lobby.host) {
+            action(r, "find." + id, tr(peer->selected ? "Clear hub filter" : "Find this hub"),
+                   [id] { duo_friend_action(id.c_str(), false); });
+            r.back().help = tr("For 60 seconds, use the in-game hub search to find only this hub. Normal entry rules apply.");
+        }
     }
     if (saved.empty()) header(r, "friends.empty", tr("None"));
     for (int pass = 0; pass < 2; ++pass) {
@@ -2071,6 +2120,8 @@ std::vector<Row> main_rows() {
         text(r, "key", "Matchmaking key", c.ldn_key, sizeof c.ldn_key, *c.ldn_key ? c.ldn_key : tr("Public"), ini("Key"));
 #endif
         hub_check(r);
+        add_bool(r, "lagcomp", "Hit lag compensation (experimental)", &c.lag_compensation, ini("LagCompensation"));
+        r.back().help = tr("Restart required. Use only with trusted hunters. Compatible peers report melee, bow and bowgun hits on large monsters.");
         add_bool(r, "latejoin", "Join departed quests (experimental)", &c.late_join, ini("LateJoin"));
         r.back().help = tr("Requires a restart and compatible builds for every hunter. Untested on a live hunt. Use only in a trusted hub.");
         header(r, "discord.header", "Discord");

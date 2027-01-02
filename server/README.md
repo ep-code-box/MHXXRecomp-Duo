@@ -1,7 +1,7 @@
-# MHGURecomp hub server
+# MHXX Recomp Duo hub server
 
-The lobby / relay server for internet hubs: MHGURecomp players find each other's Local Play hubs through it and
-play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHGURecomp
+The lobby / relay server for internet hubs: MHXX Recomp players find each other's Local Play hubs through it and
+play together without forwarding a port. Like an LDN server for Ryujinx, but for this port only (it lists MHXX Recomp
 hubs of the same port version, no Ryujinx players).
 
 - A hub created in the game is listed here for players with the same **matchmaking key** (`[Multiplayer] Key` in
@@ -12,6 +12,25 @@ hubs of the same port version, no Ryujinx players).
 - Players on the same LAN still find each other directly (LAN search comes first).
 
 One small executable, no database, no configuration file. Uses one port, TCP and UDP (default 39510).
+
+## Optional Duo friends (173)
+
+Deploy the server from this version to enable mutual presence and invitations.
+Existing MHXX protocol 2 clients still use the original list and join requests.
+The new requests use the existing TCP port. The game sends a presence update
+about every 12 seconds only with HubConsent, FriendPresence, a code and a saved
+friend. Android and desktop users must set the same explicit matchmaking key
+to meet across platforms.
+
+The server sees the sender's code, up to 15 saved codes, an optional invite
+target and a hosted session identifier. These records are held in memory,
+expire after 35 seconds and are cleared on the next presence request or
+minute sweep. Normal hub administration records are separate. Codes are
+self-reported and visible to the server operator. They confer no access
+privileges. Use a trusted server and never treat a code as proof of identity.
+Only mutual contacts with matching protocol and room receive presence.
+Selecting a friend's hub narrows the next searches and preserves the normal
+admission flow. This extension does not provide MHGU crossplay.
 
 ## Build
 

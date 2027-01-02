@@ -459,6 +459,10 @@ static const char DEFAULT_INI[] =
     "\n"
     "; Share the public Duo code with all players in this hub every three seconds. Off by default.\n"
     "ShareFriendCode = Off\n"
+    "; With HubConsent, send my code and saved friend codes to a compatible server for mutual status and invites.\n"
+    "FriendPresence = Off\n"
+    "; Experimental melee, bow and bowgun hit reports. Trusted peers only. Restart required.\n"
+    "LagCompensation = Off\n"
     "; Experimental MHXX late join. All hunters need it enabled. Restart required.\n"
     "LateJoin = Off\n"
     "FriendCode =\n"
@@ -832,7 +836,9 @@ const ConfigSetting g_settings[] = {
     {"Multiplayer", "Nickname", SET_TEXT, F(nickname), sizeof g_config.nickname, 0, 0, NULL, NULL, false, ERR_NET},
     {"Multiplayer", "Server", SET_TEXT, F(ldn_server), sizeof g_config.ldn_server, 0, 0, NULL, NULL, false, ERR_SERVER},
     {"Multiplayer", "Key", SET_TEXT, F(ldn_key), sizeof g_config.ldn_key, 0, 0, NULL, NULL, false, ERR_SERVER},
+    ON_OFF("Multiplayer", "LagCompensation", lag_compensation, true),
     ON_OFF("Multiplayer", "LateJoin", late_join, true),
+    ON_OFF("Multiplayer", "FriendPresence", friend_presence, false),
     ON_OFF("Multiplayer", "ShareFriendCode", share_friend_code, false),
     {"Multiplayer", "FriendCode", SET_TEXT, F(friend_code), sizeof g_config.friend_code, 0, 0, NULL, NULL, false, ERR_NET},
     {"Multiplayer", "FriendList", SET_TEXT, F(friend_list), sizeof g_config.friend_list, 0, 0, NULL, NULL, false, ERR_NET},

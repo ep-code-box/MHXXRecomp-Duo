@@ -209,7 +209,7 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # players don't mistake its different behaviour for upstream's); multiplayer still matches the upstream release it is
 # based on. Update UPSTREAM_VERSION when merging a new upstream release.
 UPSTREAM_VERSION := 0.11.3
-VERSION ?= $(UPSTREAM_VERSION)-duo.172
+VERSION ?= $(UPSTREAM_VERSION)-duo.173
 
 # The display build may carry a platform-only suffix; wire compatibility is explicit.
 NET_VERSION ?= $(UPSTREAM_VERSION)
@@ -383,6 +383,8 @@ $(O)/rt/interp_patches.inc: tools/interp_patches.py tools/gen.py tools/lifter.py
 $(O)/rt/interp.o: $(O)/rt/interp_patches.inc
 $(O)/rt/interp.o: RTFLAGS += -I$(O)/rt -DMHXX_INTERP_PATCHES
 
+$(O)/rt/net/ldn.o: runtime/net/duo_lobby.inc
+
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
@@ -398,7 +400,7 @@ $(O)/rt/binding_view.o: runtime/binding_view.cpp runtime/binding_view.h runtime/
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 
-$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/binding_view.h runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h runtime/simbuilder.h runtime/services/saveedit.h
+$(O)/rt/settings_panel.o: runtime/settings_panel.cpp runtime/net/hub_friends.h runtime/binding_view.h runtime/settings_panel.h runtime/modorder.h runtime/config.h runtime/settings_locale.h runtime/settings_icons.h runtime/app_actions.h runtime/overlay.h runtime/net/net.h runtime/simbuilder.h runtime/services/saveedit.h
 	@mkdir -p $(dir $@)
 	$(CXX) $(IMGUIFLAGS) -Wall -Iruntime -c $< -o $@
 

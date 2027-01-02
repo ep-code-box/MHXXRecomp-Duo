@@ -88,6 +88,7 @@ static float get_float(SDL_AtomicInt *slot) {
 static SDL_SpinLock live_ldn_lock;  // [Multiplayer] Server / Key / Join: read by the network threads (runtime/net/ldn.c)
 #include "net/hub_friends.h"
 static char live_friend_code[17];
+static FriendSettings live_presence;
 static char live_ldn_server[sizeof saved.ldn_server], live_ldn_key[sizeof saved.ldn_key], live_ldn_join[sizeof saved.ldn_join];
 static SDL_SpinLock live_hp_lock;  // [Monster HP], HubHP: read when a large monster's HP is set (runtime/hle/hpscale.c)
 static HpScale live_hp;
@@ -134,6 +135,14 @@ static void publish_live(const Config *c, bool all) {
     for (int i = 0; i < BINDS; i++)
         for (int k = 0; k < BIND_KEYS; k++)
             if (all || c->binds[i][k] != saved.binds[i][k]) SDL_SetAtomicInt(&live_binds[i][k], c->binds[i][k]);
+    SDL_LockSpinlock(&live_ldn_lock);
+    memset(&live_presence, 0, sizeof live_presence);
+    if (c->hub_consent && c->friend_presence && hub_normalize(c->friend_code, live_presence.code)) {
+        SDL_strlcpy(live_presence.list, c->friend_list, sizeof live_presence.list);
+        SDL_strlcpy(live_presence.server, c->ldn_server, sizeof live_presence.server);
+        SDL_strlcpy(live_presence.key, c->ldn_key, sizeof live_presence.key);
+    } else live_presence.code[0] = 0;
+    SDL_UnlockSpinlock(&live_ldn_lock);
     if (all || c->share_friend_code != saved.share_friend_code || strcmp(c->friend_code, saved.friend_code)) {
         SDL_LockSpinlock(&live_ldn_lock);
         if (!c->share_friend_code || !hub_normalize(c->friend_code, live_friend_code)) live_friend_code[0] = 0;
@@ -204,6 +213,12 @@ int config_live_village_in_hub(void) { return SDL_GetAtomicInt(&live_village); }
 int config_live_ldn_port(void) { return SDL_GetAtomicInt(&live_ldn_port); }
 int config_live_sync_small_monsters(void) { return SDL_GetAtomicInt(&live_sync_zako); }
 int config_live_bonus_content(void) { return SDL_GetAtomicInt(&live_bonus); }
+bool config_live_presence(FriendSettings *out) {
+    SDL_LockSpinlock(&live_ldn_lock);
+    *out = live_presence;
+    SDL_UnlockSpinlock(&live_ldn_lock);
+    return out->code[0] && config_live_hub_consent();
+}
 bool config_live_friend_code(char out[17]) {
     SDL_LockSpinlock(&live_ldn_lock);
     memcpy(out, live_friend_code, 17);

@@ -127,7 +127,7 @@ typedef struct {
     int combo_window;         // [Controls] ComboInputWindow: COMBO_*, how long a press waits for a second button
     char ldn_server[256];     // [Multiplayer] Server: hub server for internet hubs (host[:port]); "" the default, "Off" none
     int late_join;            // experimental, restart required
-    int share_friend_code;
+    int share_friend_code, friend_presence, lag_compensation;
     char friend_code[17], friend_list[256];  // Duo opt-in hub identification, space-separated favourites
     int hub_consent;          // [Multiplayer] HubConsent: the player agreed to what the hub server keeps (net/ldn.c: none
                               // of its requests is sent without it; the launcher asks once, the Network page can change it)
@@ -271,6 +271,11 @@ int config_live_discord_hunter(void);  // [Discord] ShowHunter
 int config_live_quest_hold_send(void);  // [Quest Rewards] HoldASend (hle/rewardbox.c)
 int config_live_share_deviant(void);   // [Multiplayer] ShareDeviantCredit
 int config_live_share_urgent(void);    // [Multiplayer] ShareUrgentCredit
+typedef struct {
+    char server[sizeof g_config.ldn_server], key[sizeof g_config.ldn_key];
+    char code[17], list[256];
+} FriendSettings;
+bool config_live_presence(FriendSettings *out);
 bool config_live_friend_code(char out[17]);
 int config_live_hub_consent(void);     // [Multiplayer] HubConsent (net/ldn.c)
 int config_live_title_back_exit(void); // [Application] TitleBackExit

@@ -100,8 +100,21 @@ int main(int argc, char **argv) {
     assert(config_save(&c, error, sizeof error));
     assert(config_live_friend_code(code) && !strcmp(code, c.friend_code));
     assert(!strcmp(config_editable().friend_list, c.friend_list));
+    FriendSettings snapshot;
+    assert(!c.lag_compensation && !c.friend_presence && !config_live_presence(&snapshot));
+    assert(config_restart_key("LagCompensation") && !config_restart_key("FriendPresence"));
+    int consent = c.hub_consent;
+    c.hub_consent = 0;
+    c.friend_presence = 1;
+    assert(config_save(&c, error, sizeof error) && !config_live_presence(&snapshot));
+    c.hub_consent = 1;
+    assert(config_save(&c, error, sizeof error) && config_live_presence(&snapshot));
+    assert(!strcmp(snapshot.code, c.friend_code) && !strcmp(snapshot.list, c.friend_list));
+    c.hub_consent = consent;
+    c.friend_presence = 0;
     c.share_friend_code = 0;
     assert(config_save(&c, error, sizeof error) && !config_live_friend_code(code));
+    assert(!config_live_presence(&snapshot));
     c.ldn_port = 40123; snprintf(c.ldn_join, sizeof c.ldn_join, "10.0.0.7:40124"); c.sync_small_monsters = 1;
     assert(config_save(&c, error, sizeof error) && !config_restart_required(&c));  // the next hub / search / zone
     char join[256]; config_live_ldn_join(join, sizeof join);

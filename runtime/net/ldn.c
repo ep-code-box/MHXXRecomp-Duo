@@ -236,7 +236,7 @@ typedef struct { char magic[4]; uint32_t token; uint8_t kind, pad[3]; } UHdr;
 #define LOBBY_PROTO 2
 #define LOBBY_PORT 39510
 #define LOBBY_HEADER 40
-enum { S_LIST = 1, S_HOST, S_ATTACH, S_JOIN, S_UPDATE, S_PING, S_HUBS = 16, S_HOSTED, S_INCOMING, S_SPLICED, S_ERROR };
+enum { S_LIST = 1, S_HOST, S_ATTACH, S_JOIN, S_UPDATE, S_PING, S_PRESENCE, S_FIND, S_HUBS = 16, S_HOSTED, S_INCOMING, S_SPLICED, S_ERROR, S_FRIENDS };
 enum { SE_NOT_FOUND = 1, SE_NO_ANSWER, SE_BUSY, SE_VERSION };
 #define LOBBY_PING_NS 15000000000ull
 #define RELAY_MAGIC "MHGR"
@@ -257,6 +257,8 @@ typedef struct {
     volatile bool w_done;
     pthread_t th;
     bool alive, has_thread;
+    bool removed;
+    uint8_t hit_slot;  // one-based, claimed with a Hello for this connection
     uint32_t ip;
     uint32_t token;               // UDP: identifies the station's datagrams
     struct sockaddr_in uaddr;     // host side: where the station's datagrams come from
@@ -276,6 +278,7 @@ static struct {
     uint8_t adv[ADV_MAX];
     uint32_t adv_size;
     int accept_policy;
+    bool duo_locked;
     uint16_t lcv;
     KEvent *ev;
     uint32_t ev_r;
@@ -954,7 +957,7 @@ static void *station_thread(void *arg) {
     int slot = 0;
     if (h.lcv < L.lcv) refuse = R_VERSION_TOO_LOW;
     else if (h.lcv > L.lcv) refuse = R_VERSION_TOO_HIGH;
-    else if (L.accept_policy == 1) refuse = R_CONNECT_REJECTED;  // RejectAll
+    else if (L.duo_locked || L.accept_policy == 1) refuse = R_CONNECT_REJECTED;  // RejectAll
     else if (L.info[NI_NODE_COUNT] >= L.info[NI_NODE_MAX]) refuse = R_TOO_MANY_PLAYERS;
     else {
         for (slot = 1; slot < MAX_NODES && (L.nodes[slot].alive || L.nodes[slot].has_thread); slot++) {}
@@ -968,6 +971,8 @@ static void *station_thread(void *arg) {
         return NULL;
     }
     Link *l = &L.nodes[slot];
+    l->removed = false;
+    l->hit_slot = 0;
     l->s = acc.s, l->ip = L.subnet | (uint32_t)(slot + 1), l->alive = true, l->has_thread = true;
     l->th = pthread_self();
     l->token = arc4random() | 1, l->udp_up = false, l->udp_rx_ns = 0;
@@ -1010,6 +1015,22 @@ static void *station_thread(void *arg) {
             p.src_ip = ip;  // (a station speaks for itself only)
             link_received(slot, &p, buf + sizeof p, (uint32_t)n - sizeof p);
         } else if (type == F_AUX && n > 0) {  // to the host's own game and on to the other stations
+            if (buf[0] == DUO_HIT_MAGIC) {
+                if (n < 4 || buf[2] > 3) continue;
+                uint8_t claimed = buf[2] + 1;
+                pthread_mutex_lock(&L.mu);
+                if (!l->hit_slot && buf[1] == 0 && n == DUO_HIT_HELLO_SIZE && buf[3] == 1) {
+                    uint32_t gc = LD32(A_G_GAMECONTROL);
+                    bool taken = gc >= 0x08000000u && gc < 0xF0000000u && !(gc & 3) && LD32(gc + 0x30) == buf[2];
+                    for (int i = 1; i < MAX_NODES; i++)
+                        if (i != slot && L.nodes[i].alive && L.nodes[i].hit_slot == claimed) taken = true;
+                    if (!taken) l->hit_slot = claimed;
+                }
+                bool ok = l->hit_slot == claimed;
+                pthread_mutex_unlock(&L.mu);
+                if (!ok) continue;
+                hitsync_aux_received(buf, (uint32_t)n);
+            }
             if (hub_card_ok(buf, n)) {
                 wr32(buf + 4, ip);  // a station can announce only its own node
                 hub_receive(buf, n);
@@ -1027,7 +1048,7 @@ static void *station_thread(void *arg) {
     // (a later network may have reset this slot already, if host_stop stopped waiting for us: then it isn't ours)
     pthread_mutex_lock(&L.mu);
     bool mine = L.netgen == gen, was = mine && l->alive;
-    if (mine) link_close(l);
+    if (mine) link_close_how(l, l->removed);
     if (was && L.state == ST_AP_CREATED) {
         memset(node_at(L.info, slot), 0, NODE_SIZE);
         if (L.info[NI_NODE_COUNT] > 1) L.info[NI_NODE_COUNT]--;
@@ -1460,11 +1481,13 @@ static void lobby_host_start(void) {
 }
 static void lobby_host_stop(void) { lobby_gen++; }
 
+#include "duo_lobby.inc"
+
 // Station: the hubs the server lists for a key (NULL: ini Key). A HUB_* state; ms: the request's round trip.
 #define LOBBY_LIST_MAX 24
 typedef struct {
     uint8_t infos[LOBBY_LIST_MAX][NETINFO_SIZE];
-    uint64_t ids[LOBBY_LIST_MAX];
+    uint64_t ids[LOBBY_LIST_MAX], wanted;
     int n, state, ms;
     struct sockaddr_in addr;
     char server[LOBBY_NAME];
@@ -1476,11 +1499,12 @@ static int lobby_list(const char *srv, const char *key, int connect_ms, LobbyLis
     if (!resolve_host(srv, LOBBY_PORT, &r->addr)) return HUB_NOT_FOUND;
     hsock s = connect_to(&r->addr, connect_ms);
     if (s == BADSOCK) return HUB_UNREACHABLE;
-    uint8_t req[LOBBY_HEADER], type;
+    uint8_t req[LOBBY_HEADER + 8], type;
     lobby_header(req, key);
     hset_timeout(s, 2000);
     uint64_t asked = plat_now_ns();
-    int n = frame_send(s, S_LIST, req, sizeof req, NULL, 0) ? frame_recv(s, &type, buf) : -1;
+    if (r->wanted) memcpy(req + LOBBY_HEADER, &r->wanted, 8);
+    int n = frame_send(s, r->wanted ? S_FIND : S_LIST, req, LOBBY_HEADER + (r->wanted ? 8 : 0), NULL, 0) ? frame_recv(s, &type, buf) : -1;
     r->ms = (int)((plat_now_ns() - asked) / 1000000);
     hclose(s);
     if (n >= 4 && type == S_ERROR) return lobby_state(rd32(buf));
@@ -1488,6 +1512,7 @@ static int lobby_list(const char *srv, const char *key, int connect_ms, LobbyLis
     uint32_t count = rd32(buf);
     for (uint32_t i = 0; i < count && r->n < LOBBY_LIST_MAX && 4 + (i + 1) * (8 + NETINFO_SIZE) <= (uint32_t)n; i++) {
         const uint8_t *e = buf + 4 + i * (8 + NETINFO_SIZE);
+        if (r->wanted && rd64(e) != r->wanted) continue;
         r->ids[r->n] = rd64(e);
         memcpy(r->infos[r->n++], e + 8, NETINFO_SIZE);
     }
@@ -1511,7 +1536,7 @@ typedef struct { uint32_t check; char server[LOBBY_NAME], key[sizeof g_config.ld
 
 static void *hub_check_thread(void *arg) {
     HubCheck *c = arg;
-    LobbyList *r = malloc(sizeof *r);
+    LobbyList *r = calloc(1, sizeof *r);
     int state = r ? lobby_list(c->server, c->key, 3000, r) : HUB_UNKNOWN;
     int ms = r ? r->ms : -1, hubs = state == HUB_ONLINE ? r->n : -1;
     pthread_mutex_lock(&hub_mu);
@@ -1672,6 +1697,7 @@ static void *uplink_thread(void *arg) {
             reason = r <= DR_SIGNAL_LOST ? (int)r : DR_SIGNAL_LOST;
         } else if (type == F_AUX && n > 0) {
             if (buf[0] == HUB_CARD_MAGIC) hub_receive(buf, n);
+            if (buf[0] == DUO_HIT_MAGIC) hitsync_aux_received(buf, (uint32_t)n);
             emsync_aux_received(buf, (uint32_t)n);
             hpscale_aux_received(buf, (uint32_t)n);
             questskip_aux_received(buf, (uint32_t)n);
@@ -1968,6 +1994,7 @@ static uint32_t create_network(const uint8_t *cfg, const uint8_t *sec, const uin
     L.info[NI_LINK_LEVEL] = 3;
     L.info[NI_NETWORK_TYPE] = 2;  // ldn
     wr16(L.info + NI_SEC_MODE, rd16(sec));
+    L.duo_locked = false;
     L.info[NI_ACCEPT_POLICY] = (uint8_t)L.accept_policy;
     uint8_t max = cfg[0x12];
     L.info[NI_NODE_MAX] = max >= 1 && max <= MAX_NODES ? max : MAX_NODES;
@@ -2036,7 +2063,7 @@ HLE_FUNC("_ZN2nn3ldn16SetAdvertiseDataEPKvj", ldn_set_advertise) { NTRACE();
 HLE_FUNC("_ZN2nn3ldn22SetStationAcceptPolicyENS0_12AcceptPolicyE", ldn_set_accept) { NTRACE();
     pthread_mutex_lock(&L.mu);
     L.accept_policy = (int)ARG(0);
-    if (L.state == ST_AP_CREATED) { L.info[NI_ACCEPT_POLICY] = (uint8_t)ARG(0); push_info_locked(0); }
+    if (L.state == ST_AP_CREATED) { L.info[NI_ACCEPT_POLICY] = L.duo_locked ? 1 : (uint8_t)ARG(0); push_info_locked(0); }
     pthread_mutex_unlock(&L.mu);
     RET(0);
 }
@@ -2088,8 +2115,9 @@ HLE_FUNC("_ZN2nn3ldn4ScanEPNS0_11NetworkInfoEPiiRKNS0_10ScanFilterEi", ldn_scan)
     uint64_t hubs[MAX_FOUND] = {0};
     pthread_t lt;
     hnet_init();  // (before the thread's first socket call)
+    online.wanted = duo_search();
     bool asked = lobby_server(online.server) && !pthread_create(&lt, NULL, lobby_list_thread, &online);
-    int n = discover(infos, addrs, 16), k = 0;
+    int n = online.wanted ? 0 : discover(infos, addrs, 16), k = 0;
     if (asked) {  // the server's hubs after the LAN's (a hub found both ways is joined directly)
         pthread_join(lt, NULL);
         for (int j = 0; j < online.n && n < MAX_FOUND; j++) {
