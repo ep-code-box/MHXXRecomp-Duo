@@ -1572,6 +1572,42 @@ uint32_t interp_exec_op(Cpu *c, uint32_t pc, uint32_t w, int *link) {
     return o.fn(c, &o, pc, link);
 }
 
+#ifdef MHXX_INTERP_PATCHES
+typedef struct { uint32_t addr, word; uint32_t (*run)(Cpu *); } Replacement;
+#include "interp_patches.inc"
+
+// Apply the port fix only when the mod left that instruction intact.
+static const Replacement *replacement_at(uint32_t pc, uint32_t word) {
+    size_t lo = 0, hi = sizeof replacements / sizeof *replacements;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (replacements[mid].addr < pc) lo = mid + 1;
+        else if (replacements[mid].addr > pc) hi = mid;
+        else return replacements[mid].word == word ? &replacements[mid] : NULL;
+    }
+    return NULL;
+}
+
+OPFN(op_replaced) {
+    (void)pc;
+    (void)link;
+    return replacements[o->imm].run(c);
+}
+#endif
+
+static void decode_at(Op *o, uint32_t pc, bool *end) {
+    uint32_t word = code_word(pc);
+#ifdef MHXX_INTERP_PATCHES
+    const Replacement *r = replacement_at(pc, word);
+    if (r) {
+        *o = (Op){.fn = op_replaced, .w = word, .cond = 14, .imm = (uint32_t)(r - replacements)};
+        *end = false;
+        return;
+    }
+#endif
+    decode_op(o, word, end);
+}
+
 #define BLOCK_MAX 32
 #define BLOCK_SLOTS 4096
 #define BLOCK_ARENA (2u << 20)
@@ -1609,7 +1645,7 @@ static __attribute__((noinline)) Block *block_build(BlockCache *bc, uint32_t pc)
     for (uint32_t a = pc;;) {
         bool end;
         Op *o = &b->ops[n++];
-        decode_op(o, code_word(a), &end);
+        decode_at(o, a, &end);
         o->mem = *(const uint32_t *)G2H(a);
         a += 4;
         if (end || n == BLOCK_MAX || !interp_owns(a)) break;
@@ -1645,7 +1681,13 @@ static __attribute__((noinline)) uint32_t step_watched(Cpu *c, uint32_t pc, int 
     g_ip_pc = g_ip_last = pc;
     uint32_t wa = g_interp_watch, before = wa ? LD32(wa) : 0;
     if (read_hi) read_check(c, pc, code_word(pc));
-    uint32_t next = interp_exec(c, pc, code_word(pc), link);
+    uint32_t word = code_word(pc);
+#ifdef MHXX_INTERP_PATCHES
+    const Replacement *r = replacement_at(pc, word);
+    uint32_t next = r ? r->run(c) : interp_exec(c, pc, word, link);
+#else
+    uint32_t next = interp_exec(c, pc, word, link);
+#endif
     if (wa && LD32(wa) != before && watch_left > 0) {
         watch_left--;
         LOG("[watch] %08x: %08x -> %08x by %08x (r0 %08x lr %08x)\n", wa, before, LD32(wa), pc, c->r[0], c->r[14]);

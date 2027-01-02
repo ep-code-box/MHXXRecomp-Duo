@@ -19,6 +19,26 @@
 #include "gumods.h"
 #include "rt.h"
 
+#ifdef __ANDROID__
+#include <SDL3/SDL.h>
+#include <jni.h>
+
+// romfs_open runs before the first frame. Only the Android UI thread touches the view.
+static int layer, layers, visited;
+static uint64_t last_progress;
+static void mod_progress(int current, int total, int files) {
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    jobject activity = env ? SDL_GetAndroidActivity() : NULL;
+    if (!activity) return;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetMethodID(env, cls, "modProgress", "(III)V") : NULL;
+    if (method) (*env)->CallVoidMethod(env, activity, method, current, total, files);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+}
+#endif
+
 #define EMPTY 0xFFFFFFFFu
 #define DATA_START 0x200u
 
@@ -91,6 +111,14 @@ static Dir *scan(const char *path, const char *name, int depth) {
 static int merge(Dir *dst, Dir *src) {
     int changed = 0;
     for (int i = 0; i < src->nfiles; i++) {
+#ifdef __ANDROID__
+        uint64_t now = plat_now_ns();
+        if (now - last_progress >= 250000000ull) {
+            mod_progress(layer, layers, visited);
+            last_progress = now;
+        }
+        visited++;
+#endif
         File *f = src->files[i];
         int k = 0;
         while (k < dst->nfiles && strcasecmp(dst->files[k]->name, f->name)) k++;
@@ -242,6 +270,13 @@ bool romfs_open(const char *base_dir, const char *const *overlays, int noverlays
             root->dirs[i]->name = strdup("nativeNX");
         }
     for (int i = 0; i < noverlays; i++) {
+#ifdef __ANDROID__
+        layer = i + 1;
+        layers = noverlays;
+        visited = 0;
+        last_progress = plat_now_ns();
+        mod_progress(layer, layers, 0);
+#endif
         uint64_t t1 = plat_now_ns();
         Dir *o = scan(overlays[i], "", 0);
         if (!o) continue;
@@ -260,6 +295,9 @@ bool romfs_open(const char *base_dir, const char *const *overlays, int noverlays
             if (g) LOG("[romfs] mod %s: %d archive(s) made from its MHGU files\n", overlays[i], merge(root, g));
         }
     }
+#ifdef __ANDROID__
+    if (noverlays) mod_progress(0, 0, 0);
+#endif
     uint64_t t3 = plat_now_ns();
     sort_tree(root);
     Lists l = {0};

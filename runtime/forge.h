@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define FORGE_PLUGIN_LIMIT 126  // two module slots are reserved for main and SDK
+
 #ifdef __cplusplus
 extern "C" {
 #endif

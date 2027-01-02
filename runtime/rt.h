@@ -58,6 +58,7 @@ extern Module g_modules[MAX_MODULES];
 extern int g_nmodules;
 extern int g_nexefs;  // the code modules of exefs/: main, sdk, then the mods' subsdks (g_modules[0..g_nexefs)); then Forge's
 void loader_load(const char *exefs_dir);
+uint32_t loader_plugin_base(uint32_t at, uint64_t bytes);  // skip any large subsdk, zero if no room
 // A mod's subsdk not where the game's layout puts it: is addr within slack bytes of the range it expects (an address
 // the mod's patches use for it)? *shift: where it is minus where it is expected. false: no such module.
 bool loader_relative_slot(const Module *m, uint32_t off);  // (an R_ARM_RELATIVE word: a pointer of the module's own)

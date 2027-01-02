@@ -209,7 +209,7 @@ SHADER_ID := $(shell cat $(SHADER_SRCS) | tr -d '\r' | sha256sum | cut -c1-16)
 # players don't mistake its different behaviour for upstream's); multiplayer still matches the upstream release it is
 # based on. Update UPSTREAM_VERSION when merging a new upstream release.
 UPSTREAM_VERSION := 0.11.3
-VERSION ?= $(UPSTREAM_VERSION)-duo.170
+VERSION ?= $(UPSTREAM_VERSION)-duo.171
 
 # The display build may carry a platform-only suffix; wire compatibility is explicit.
 NET_VERSION ?= $(UPSTREAM_VERSION)
@@ -376,6 +376,12 @@ $(O)/rt/nvn/vulkan/hangulfont.o: third_party/paperlogy/Paperlogy-5Medium.ttf run
 $(O)/rt/gumods.o: extras/gu140.idx
 $(O)/rt/main.o: $(O)/version.id
 $(O)/rt/main.o: RTFLAGS += -DMHGU_VERSION='"$(VERSION)"' -DMHGU_NET_VERSION='"$(NET_VERSION)"'
+
+$(O)/rt/interp_patches.inc: tools/interp_patches.py tools/gen.py tools/lifter.py tools/neon.py
+	@mkdir -p $(dir $@)
+	$(PY) -B tools/interp_patches.py > $@.tmp && mv $@.tmp $@
+$(O)/rt/interp.o: $(O)/rt/interp_patches.inc
+$(O)/rt/interp.o: RTFLAGS += -I$(O)/rt -DMHXX_INTERP_PATCHES
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)

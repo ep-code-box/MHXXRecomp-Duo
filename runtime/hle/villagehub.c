@@ -61,6 +61,7 @@ static bool g_village;  // the counter shows Village quests
 static volatile bool g_list_village;  // the list job takes Village quests (set at the switch; the job runs on a worker)
 static volatile bool g_pending;  // a switch waits for its list job (MHXX: the job needs the game thread running, see ui_update)
 static uint64_t g_pending_at;
+static uint32_t g_pending_selector, g_late_selector;  // UI thread only
 static volatile uint32_t g_filter_calls, g_filter_last, g_preloaded, g_preload_failed;  // (the job's progress, for the log while a switch waits)
 static int g_trace;
 
@@ -214,16 +215,17 @@ static void list_start(Cpu *c, bool village) {
     if (village) load_village_archive(c);
     g_list_village = village;
     g_filter_calls = 0, g_filter_last = 0, g_preloaded = 0, g_preload_failed = 0;
-    call1(c, FN_LIST_LOAD, sel);
+    g_pending_selector = sel;
     g_pending = true;
+    call1(c, FN_LIST_LOAD, sel);
     g_pending_at = plat_now_ns();
 }
 
 static bool list_finish(Cpu *c, uint32_t ui) {
     uint32_t sel = LDG(G_SELECTOR);
-    if (!sel) { g_pending = false; return true; }
+    if (!sel || sel != g_pending_selector) { g_pending = false; return true; }
     uint64_t now = plat_now_ns();
-    bool late = now - g_pending_at > 15000000000ull;
+    bool late = !call1(c, FN_LIST_DONE, sel);
     static uint64_t said;
     if (now - said > 2000000000ull) {  // (every 2 s while waiting: the job's state (+0x40: 1 running, 2 done) and where it is)
         said = now;
@@ -232,7 +234,9 @@ static bool list_finish(Cpu *c, uint32_t ui) {
             " here (%u failed)\n", job, job ? LD32(job + 0x40) : 0, g_filter_calls, g_filter_last, LD32(sel + SEL_COUNT),
             g_preloaded, g_preload_failed);
     }
-    if (!call1(c, FN_LIST_DONE, sel) && !late) return false;
+    if (late && now - g_pending_at < 15000000000ull) return false;
+    // A second FN_LIST_LOAD waits on the old job. Let the menu run, but block resubmission.
+    g_late_selector = late ? sel : 0;
     g_pending = false;
     g_village = g_list_village;
     uint32_t a = area_addr();
@@ -243,7 +247,7 @@ static bool list_finish(Cpu *c, uint32_t ui) {
     ST8(ui + UI_STATE, 0);  // (lays the menu out again)
     LOG("[vqhub] quest counter: %s quests (list loaded in %.0f ms, %u in it, %u loaded here%s)\n",
         g_village ? "Village" : "Hub", (plat_now_ns() - g_pending_at) / 1e6, LD32(sel + SEL_COUNT), g_preloaded,
-        late ? ", not finished: given up" : "");
+        late ? ", still loading" : "");
     return true;
 }
 
@@ -262,7 +266,18 @@ static void ui_update(Cpu *c) {
     }
     uint8_t st = LD8(ui + UI_STATE);
     bool on = config_live_village_in_hub();
-    if (a && hub_area(LD8(a)) && (st == UI_RANK_MENU || st == UI_STAR_MENU) &&
+    bool menu = a && hub_area(LD8(a)) && (st == UI_RANK_MENU || st == UI_STAR_MENU);
+    if (menu && g_late_selector) {
+        uint32_t sel = LDG(G_SELECTOR);
+        if (sel != g_late_selector) {
+            g_late_selector = 0;
+        } else {
+            if (call1(c, FN_LIST_DONE, sel)) list_finish(c, ui);
+            as_village_menu(c, FN_UI_UPDATE);
+            return;
+        }
+    }
+    if (menu &&
         (on ? (pressed & ((1ull << BTN_L) | (1ull << BTN_R))) != 0 : g_village)) {  // (off: back to the Hub's quests)
         list_start(c, !g_village);
         return;

@@ -36,6 +36,40 @@ public class MHGUActivity extends SDLActivity {
     public static native String nativeDexTextPath(int table,boolean original);
     // Called only by the native update worker, never on the Android UI thread.
     public static String fetchRelease(String url) { return ReleaseHttp.get(url); }
+    private android.widget.TextView modStatus;
+
+    public void modProgress(int current, int total, int files) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() { showModProgress(current, total, files); }
+        });
+    }
+
+    private void showModProgress(int current, int total, int files) {
+        if (isFinishing() || isDestroyed()) return;
+        if (current == 0) {
+            if (modStatus != null) {
+                if (modStatus.getParent() instanceof android.view.ViewGroup)
+                    ((android.view.ViewGroup) modStatus.getParent()).removeView(modStatus);
+                modStatus = null;
+            }
+            return;
+        }
+        if (modStatus == null) {
+            modStatus = new android.widget.TextView(this);
+            modStatus.setTextSize(18);
+            modStatus.setTextColor(0xffffffff);
+            modStatus.setBackgroundColor(0xdd151820);
+            int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+            modStatus.setPadding(pad, pad, pad, pad);
+            int wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+            addContentView(modStatus, new android.widget.FrameLayout.LayoutParams(
+                    wrap, wrap, android.view.Gravity.CENTER));
+        }
+        boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+        modStatus.setText((ko ? "모드 적용 중  " : "Applying mods  ") + current + "/" + total
+                + (ko ? "  ·  파일 " : "  ·  Files ") + files);
+    }
+
     private DexCompanion dex;
 
     // Both sticks pressed together: with one screen, the companion over the game (DexCompanion.toggle). The presses

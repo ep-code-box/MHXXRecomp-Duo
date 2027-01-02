@@ -190,32 +190,34 @@ static bool game_files_problem(const char *data, char *msg, size_t size) {
                  " update applied (exefs from the update, romfs merged).");
         return true;
     }
-    // an incomplete romfs starts, then crashes or quits with the game's own error: players' dumps of the base game
-    // without the update merged, or of the update alone, did (MHGU). GAME_ROMFS_MIN_FILES: game/game.h (0: the count
-    // isn't checked, only the shader package). MHGU_ROMFS_ANY=1 skips the check.
+    // MHXX 1.5.1 uses arc/resident.arc directly, without GU's language directories.
+    static const struct { const char *path; bool required; } files[] = {
+        {"nativeNX/system/app_shader/AppShaderPackage.mfx", true},
+        {"nativeNX/sa/NX/root.arc", true},
+        {"nativeNX/arc/resident.arc", false},
+        {"nativeNX/system/texture/DefaultCube_CM.tex", false},
+    };
     char romfs[1200];
     snprintf(romfs, sizeof romfs, "%s/romfs", data);
-    int nfiles = getenv("MHGU_ROMFS_ANY") ? -1 : plat_count_files(romfs);
-    // (spelled out, not stat: Linux's would miss a NativeNX folder, which romfs.c takes as nativeNX)
-    char spelled[600];
-    int case_check = spelled_on_disk(romfs, "nativeNX/system/app_shader/AppShaderPackage.mfx", true, spelled, sizeof spelled);
-    bool have_shaders = case_check >= 0;
-    // Names with other capitals than the game's (a dump tool that writes them all in small letters): on Windows they
-    // pass the count, then the game can't find its first file and quits with "Shader compile failed" (#136)
-    if (case_check == 1) {
-        const char sep = DATA_SUB("")[4];  // (the folder separator the messages use: \\ or /)
-        for (char *p = spelled; *p; p++) if (*p == '/') *p = sep;
-        snprintf(msg, size, "The game files in " DATA_SUB("romfs") " have names with the wrong capital letters, so the "
-                 "game can't find them: for example %s, which should be nativeNX%csystem%capp_shader%cAppShaderPackage.mfx. "
-                 "Extract the romfs again with a tool that keeps the names as they are, and replace " DATA_SUB("romfs")
-                 " with it.", spelled, sep, sep, sep);
-        return true;
+    bool relaxed = getenv("MHGU_ROMFS_ANY") != NULL;
+    for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
+        char actual[600];
+        int match = spelled_on_disk(romfs, files[i].path, true, actual, sizeof actual);
+        if (match == 1) {
+            snprintf(msg, size, "Wrong capitalization in " DATA_SUB("romfs") ": %s should be %s. "
+                     "Extract the game again preserving file names.", actual, files[i].path);
+            return true;
+        }
+        if (match < 0 && files[i].required && !relaxed) {
+            snprintf(msg, size, "Missing or renamed file in " DATA_SUB("romfs") ": %s. "
+                     "Extract the game again with the " GAME_VERSION " update applied.", files[i].path);
+            return true;
+        }
     }
-    if (nfiles >= 0 && (nfiles < GAME_ROMFS_MIN_FILES || !have_shaders)) {
-        snprintf(msg, size, "The game files in " DATA_SUB("romfs") " are incomplete: %d files%s. Extract the romfs "
-                 "again with the " GAME_VERSION " update applied (the base game's files with the update's merged over "
-                 "them) and replace " DATA_SUB("romfs") " with it.", nfiles,
-                 !have_shaders ? ", and nativeNX\\system\\app_shader\\AppShaderPackage.mfx is missing" : "");
+    int nfiles = relaxed ? -1 : plat_count_files(romfs);
+    if (nfiles >= 0 && nfiles < GAME_ROMFS_MIN_FILES) {
+        snprintf(msg, size, "Incomplete " DATA_SUB("romfs") " (%d files). Extract the game again with the "
+                 GAME_VERSION " update applied.", nfiles);
         return true;
     }
     return false;

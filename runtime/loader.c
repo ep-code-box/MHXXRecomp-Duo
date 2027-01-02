@@ -426,10 +426,23 @@ bool loader_moved(uint32_t addr, uint32_t slack, int32_t *shift) {
 // expected address (so the mod's `add pc, pc, #imm` jumps into it, multiples of that, still encode: runtime/mods.c),
 // and its addresses outside its own image are relocated as if it were where expected (main's), mods.c moves the
 // patches' jumps and offsets into it by the difference.
-static uint32_t place_subsdk(uint32_t expected, uint32_t size, uint32_t lo) {
-    uint32_t b = expected;
-    while (b < lo) b += 0x40000;
-    return (uint64_t)b + size <= HLE_BASE ? b : 0;
+// Keep the original location when possible. For larger images, reserve only the
+// occupied part of the secondary window (MHGURecomp #632) from Duo's Forge pool.
+#define SUBSDK2_BASE 0x03600000u
+#define SUBSDK2_END  0x03E00000u
+static uint32_t second_end = SUBSDK2_BASE;
+
+static uint32_t place_subsdk(uint32_t expected, uint32_t size, uint32_t lo, uint32_t end) {
+    uint64_t b = expected;
+    if (b < lo) b += ((lo - b + 0x3ffffu) & ~0x3ffffull);
+    return b + size <= end ? (uint32_t)b : 0;
+}
+
+uint32_t loader_plugin_base(uint32_t at, uint64_t bytes) {
+    if (second_end > SUBSDK2_BASE && at < second_end &&
+        (at >= SUBSDK2_BASE || bytes > SUBSDK2_BASE - at))
+        at = (second_end + 0xffffu) & ~0xffffu;
+    return at <= PLUGIN_END && bytes <= PLUGIN_END - at ? at : 0;
 }
 
 void loader_load(const char *exefs) {
@@ -453,7 +466,9 @@ void loader_load(const char *exefs) {
             expected += nso_size(path);
             continue;
         }
-        uint32_t size = nso_size(path), base = size ? place_subsdk(expected, size, lo) : 0;
+        uint32_t size = nso_size(path), base = size ? place_subsdk(expected, size, lo, HLE_BASE) : 0;
+        bool second = size && !base;
+        if (second) base = place_subsdk(expected, size, second_end, SUBSDK2_END);
         if (!size) FATAL("mod %s: exefs/%s is not an NSO (remove the mod, or turn it off in the Mods tab)\n", mod, name);
         if (!base || g_nmodules == MAX_MODULES)
             FATAL("mod %s: no room for exefs/%s (%#x bytes) in the code region\n", mod, name, size);
@@ -468,7 +483,8 @@ void loader_load(const char *exefs) {
             LOG("[mods] %s: %s at %08x\n", mod, name, base);
         load_nso(m, path, base);
         expected += size;
-        lo = base + size;
+        if (second) second_end = base + size;
+        else lo = base + size;
     }
     g_nexefs = g_nmodules;
     for (int i = 0; i < g_nmodules; i++) relocate(&g_modules[i], false);

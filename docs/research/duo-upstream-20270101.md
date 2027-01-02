@@ -100,5 +100,5 @@ Duo의 별도 안내를 덮어쓰므로 가져오지 않았다. 기준 버전은
 | `ebc6354` | Dark hunters (#569): the cause noted, the log line only for the hunter's lights | 보류 — GU 캐릭터/조명 진단 주소. 관련 수정 cf12de3과 함께 이식 필요 |
 | `4811de9` | Kick Player in a hunt's Start Menu, for the hub's host | 보류 — 사냥 중 강퇴 UI의 MHXX 메뉴/네트워크 후크를 검증할 별도 기능 |
 | `7d08644` | Late join: monsters go for the hunter who posted the quest again | 보류 — 늦은 참가 기반 및 hitsync가 MHXX에 없음. GU 주소와 네트워크 상태를 그대로 가져올 수 없음 |
-| `0c5d36f` | Bigger subsdk mods: up to 7.9 MB instead of 2.7 MB (#632) | 병합/문서 기록 — 해당 기능의 위 판단을 따름 |
+| `0c5d36f` | Bigger subsdk mods: up to 7.9 MB instead of 2.7 MB (#632) | 정정 — 실행 코드 변경을 문서로 잘못 분류했다. Duo 171에서 대형 subsdk용 보조 영역과 Forge 충돌 방지를 이식했다. |
 | `840e356` | Late join: Ahtal-Ka seen, and no crash, for whoever joins that fight late (#634) | 보류 — 늦은 참가 기반 및 hitsync가 MHXX에 없음. GU 주소와 네트워크 상태를 그대로 가져올 수 없음 |

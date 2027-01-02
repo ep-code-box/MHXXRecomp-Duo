@@ -51,7 +51,8 @@
 #define OFF_MOUNT_SAVE  A_FORGE_OFF_MOUNT_SAVE  // sSavedata's mount
 #define OFF_JOB_SAFE    A_FORGE_OFF_JOB_SAFE
 
-#define MAX_PLUGINS (MAX_MODULES - 2)  // g_modules also holds main and sdk
+#define MAX_PLUGINS FORGE_PLUGIN_LIMIT
+_Static_assert(MAX_PLUGINS == MAX_MODULES - 2, "Forge module capacity");  // g_modules also holds main and sdk
 typedef struct {
     char name[256];
     Module *m;
@@ -1763,12 +1764,12 @@ void forge_init(void) {
         uint32_t bss = 0;
         if (data && len >= 0x3C) memcpy(&bss, data + 0x38, 4);
         // (the image, its bss and the 64 KiB alignment of the next one; the trampolines and stubs have their own regions)
-        bool room = data && (uint64_t)at + len + bss + 0x10000 <= PLUGIN_END;
-        Module *m = room ? loader_load_nro(name, data, len, at) : NULL;
+        uint32_t base = data ? loader_plugin_base(at, (uint64_t)len + bss + 0x10000) : 0;
+        Module *m = base ? loader_load_nro(name, data, len, base) : NULL;
         free(data);
         if (!m) {
             if (!data) flog(3, "Failed to read plugin file app:/nativeNX/plugins/%s (%s)", name, found[i]);
-            else if (!room) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
+            else if (!base) flog(3, "%s: skipped, no room left in the plugin memory region (%s)", name, found[i]);
             else flog(3, "Failed to load plugin app:/nativeNX/plugins/%s: not a plugin this port can load (%s)", name, found[i]);
             continue;
         }
@@ -1791,7 +1792,7 @@ void forge_init(void) {
         kernel_map_region(m->base + m->data_off, m->size - m->data_off, 4, 3);
         flog(0, "Found plugin file: app:/nativeNX/plugins/%s", name);
         LOG("[forge] plugin %s (%s)\n", name, found[i]);
-        at = (at + m->size + 0xFFFF) & ~0xFFFFu;
+        at = (base + m->size + 0xFFFF) & ~0xFFFFu;
     }
     // Host settings need the overlay even when no Forge mods are installed.
     fnhook_set(text_addr(OFF_UPDATE), hle_register("forge:update", frame_update));
